@@ -1,5 +1,6 @@
 import { decodePolyline, encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import { type LngLat, parseLngLat } from "../lib/geo.ts";
+import { setTripNames, tripNamesFrom } from "../lib/tripNames.ts";
 
 /**
  * The embeddable map (`/embed`, a page of its own: embed.html, src/embed/main.ts) and the
@@ -25,7 +26,7 @@ export interface EmbedWaypoint {
 
 export type EmbedContent =
   | { kind: "view" }
-  | { kind: "place"; lngLat: LngLat; name?: string }
+  | { kind: "place"; lngLat: LngLat; name?: string; approximate?: boolean }
   | { kind: "route"; waypoints: EmbedWaypoint[]; shape: LngLat[] };
 
 export interface EmbedParams {
@@ -38,7 +39,7 @@ export interface EmbedParams {
 /** Parameters only the embed reads. */
 const EMBED_KEYS = ["shape", "theme"];
 /** Never passed on (see shareableUrl in src/lib/url.ts). */
-const PRIVATE_KEYS = ["live", "simulate"];
+const PRIVATE_KEYS = ["live", "simulate", "rules"];
 
 /** A shape longer than this is cut off (a snippet's URL can't carry more anyway). */
 const MAX_SHAPE_POINTS = 5000;
@@ -68,12 +69,21 @@ export function parseEmbed(search: string): EmbedParams {
   const place = parseLngLat(params.get("place") ?? "");
   if (place) {
     const name = params.get("name")?.trim();
-    return { ...base, content: { kind: "place", lngLat: place, ...(name ? { name } : {}) } };
+    return {
+      ...base,
+      content: {
+        kind: "place",
+        lngLat: place,
+        ...(name ? { name } : {}),
+        ...(params.get("approx") === "1" ? { approximate: true } : {}),
+      },
+    };
   }
   const dir = params.get("dir");
   if (dir) {
-    const names = (params.get("names") ?? "").split("|");
-    const waypoints = dir.split(";").flatMap((part, i): EmbedWaypoint[] => {
+    const parts = dir.split(";");
+    const names = tripNamesFrom(params, parts.length);
+    const waypoints = parts.flatMap((part, i): EmbedWaypoint[] => {
       const lngLat = parseLngLat(part);
       if (!lngLat) return [];
       const name = names[i]?.trim();
@@ -184,9 +194,14 @@ export function hashOfView(view: EmbedView): string {
 }
 
 /** Directions to the place in the app, the start left for the visitor to fill in. */
-export function directionsQuery(lngLat: LngLat, name: string | undefined): string {
+export function directionsQuery(
+  lngLat: LngLat,
+  name: string | undefined,
+  approximate = false,
+): string {
   const q = new URLSearchParams();
   q.set("dir", `;${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`);
-  if (name) q.set("names", `|${name}`);
+  if (name) setTripNames(q, ["", name]);
+  if (approximate) q.set("approx", "1");
   return q.toString();
 }

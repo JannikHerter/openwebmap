@@ -100,6 +100,8 @@ open class HttpResponse(
     val local: Boolean = false,
     /** The phone only found a way after dropping its known closure exclusions. */
     val retriedWithoutClosures: Boolean = false,
+    /** Countries with feeds still missing in the router, or "*" if the writer is unavailable. */
+    val missingTraffic: String? = null,
 ) {
     val ok: Boolean get() = status in 200..299
 }

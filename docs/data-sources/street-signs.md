@@ -30,8 +30,8 @@ apps/signs/check-area.sh 6.12 49.59 6.16 49.63 findings.geojson   # west south e
 
 It needs the local Valhalla (`VALHALLA_URL`, default `http://localhost:8002`) with the area in its
 graph. A city takes seconds: DuckDB reads only the area's part of the dump. Every finding has the
-way, the limit on the map (`null`: none tagged, `"unlimited"`: tagged as having none) and on the sign, how many photos and drives saw it, and the nearest
-photos with the sign's box, so a person can look:
+way, the limit on the map (`null`: none tagged, `"unlimited"`: tagged as having none) and on the sign, how many photos and drives saw it, and three
+photos with the sign's box, the most readable one first, so a person can look:
 `https://api.panoramax.xyz/#focus=pic&pic=<picture>`.
 
 **Don't walk areas through Panoramax' search API.** Their
@@ -96,6 +96,11 @@ the sign's limit apply on this road, for every car at any time? An arrow on the 
 that is meant. The card cuts the sign out of its photo, with the space below it, where a panel would
 hang, and says when that photo was taken. Yes and No need that photo on the screen, or
 somebody who says they know the place. (A register's sign has no photo.)
+
+**Panels are what people miss.** Of the first 55 Yes, 5 were wrong, and 4 of those were signs with "22-6 h" below
+them. So Yes also needs an answer to "What hangs below the sign?", and hours or vehicles there
+rule it out. The answer is saved with it (`below`). The card shows the photo with the sign from the front
+(`evidence` in `main.ts`): by height alone, as before, 31 % of 2,627 signs were seen from the side, now 4 %.
 
 ```bash
 node apps/signs/src/publish.ts speed-signs.json photos.geojson flanders.geojson \

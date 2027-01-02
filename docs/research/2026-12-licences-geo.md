@@ -88,7 +88,8 @@ its own access conditions.
 
 The Austrian, Swiss, French and Polish leads in the [expansion audit](2026-12-expansion-audit.md)
 and all ten additional German states are [already used](../data-sources/addresses.md#licences).
-Lower Saxony's existing notification requirement is recorded there. No notice was sent.
+This review sent no notice to Lower Saxony. The operator tracks the
+[LGLN address notice](../data-sources/licence-requests.md#lgln-address-notice).
 
 ## Low-emission zones
 

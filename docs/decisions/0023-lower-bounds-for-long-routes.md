@@ -39,10 +39,23 @@ Options looked at:
   it stops after 500,000 (`thor.one_way_patience` in `valhalla.json`) and takes the way it has. If it has none, the search
   from both ends takes over, for one route as before. That one knows live speeds and closures too. It checks limits by
   time of day with an estimated time on the part it searches from the destination, as for trips over 500 km.
-- **One file per kind of costs** (`LowerBoundsMetrics`): one for cars, trucks and motorcycles, whose costs
-  hardly differ on the roads of a long route, and one for each of the apps' four kinds of bike. One file for all
+- **One file per kind of costs** (`LowerBoundsMetrics`): one for cars and motorcycles, one for trucks, and one for each of the apps' four kinds of bike. One file for all
   bikes would have to hold for the cheapest of them on every road, and the search looked at six times as many
   roads with it. `apps/web`'s `valhalla.test.ts` checks that the profiles are still the ones the apps send.
+- **Trucks got a file of their own in December 2026**, when the graph began to follow speed limits: cars became faster on
+  country roads, trucks didn't, and bounds that hold for the cheaper of the two were far below a truck's real cost.
+  Counted on the graph of 51 countries, 78 truck trips of 76–3,500 km (sum; GitHub runner, everything in memory):
+
+  | | Road pieces settled, best route only | The same with alternatives | Computing time |
+  |---|---|---|---|
+  | The graph before, shared file | 100 % | 100 % | 100 % |
+  | The new graph, shared file | 171 % | 118 % | 115 % |
+  | The new graph, file of their own | 77 % | 94 % | 90 % |
+
+  The loose bounds also cost good routes, probably because the search left the smaller roads behind before it reached the best way. Of 301 truck
+  trips on the new graph 50 were cheaper with a file of their own, 31 by over 1 % (at most 7 %: Salzburg → Zürich 334 minutes instead
+  of 358), one was dearer (0.02 %). Often it was a border: one more customs post, 10 minutes each. It takes 3.9 GB of disk and
+  12 min of build on 4 cores. Trucks are still in the cars' file: where theirs is missing, a request takes the next one that fits.
 - **A request uses a file if none of its options makes a road cheaper** than in the file's profile (`NothingCheaper`):
   avoiding motorways, tolls or ferries, a truck's size, excluded places all fit. For a rider who is faster than the
   profile the bounds are scaled. Everything else is searched as before. Beyond the old limits
@@ -58,6 +71,13 @@ Options looked at:
   took 685 ms instead of 476 (slowest 5 %).
   Whatever is cheaper or faster than it, or mostly the same, isn't offered as an alternative. Of
   288 drives of 500–1,000 km between cities of 40 countries 90 got a better first route, by up to 6.4 % (#816).
+- **Long car trips with alternatives often need only one bound at a junction.** After finding a route the
+  search can rule out a branch by subtracting the other search's bound from a cost and comparing the
+  result with a limit. The two searches already know the cheapest cost between the ends on the empty
+  network, from where their paths up the hierarchy meet. Going via this junction can't be cheaper.
+  Subtract the part already known here, in the file's integer units, to get a minimum for the other
+  part. If subtracting even that minimum keeps the branch, skip the lookup. Otherwise use the exact
+  bound as before. The search still considers the same roads for alternatives.
 - **With the bounds the searches' queues start at 0**, not at the bound for the whole route: they don't sort what costs
   less than their start. A start in the sea, 28 km from the next road, cost less than nothing (Valhalla rounds its score), and its
   route was 0.43 % dearer than the best. Of 801 car trips of 200–1,400 km 3 are dearer with the bounds than without, by about 1 % at most.
@@ -91,6 +111,12 @@ Options looked at:
     another reader for the bounds in between (#966), so the cause isn't known. Nobody notices a few ms: look again only if short routes are reported as slow.
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
+  - The graph stays the same until the router restarts. It computes each tile's fingerprint once from its
+    header and checks every file against them. Otherwise changing the kind of bike could read all the
+    headers again and make even drives wait for the disk.
+  - The router asks for just the pages with the headers, 64 tiles at a time. Already open files stay
+    available during the check. If a request is cancelled the next one can reuse the fingerprints so far,
+    but must still check its whole file.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking
   upstream's binary. Building the graph stays apart, with an image and patches of its own (scripts/data/valhalla-build).
 
@@ -107,7 +133,7 @@ Options looked at:
   the twelve countries' graph the slowest rides of 500 km would keep one of openwebmap.org's six threads busy for
   about 25 s _(estimate)_.
 - Disk: 5.8 GB for the seven countries (5.4 GiB: 0.9 for cars, 1.1 for each kind of bike) next to a graph of 8.4 GB, 21.2 GB
-  for the 48 countries of wave 2 next to 31.5. Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
+  for the 48 countries of wave 2 next to 31.5 (3.9 more for trucks since, with 51). Memory: only the pages in use (60 MB after a drive of 500 km, 150 MB after a ride of 700 km).
 - A graph build takes longer: 18–23 min more for France on four cores.
 - Upgrading Valhalla takes longer than changing a number: the patch has to apply to the new release. The image's
   build fails if it doesn't. `valhalla_build_lower_bounds --check` compares the bounds with the graph they

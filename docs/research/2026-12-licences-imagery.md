@@ -244,7 +244,7 @@ overrides or permission assumed to proxy the platform's tile service.
   under the [documented CC BY 4.0 service terms](../data-sources/imagery.md#whole-countries-what-their-licences-say).
   San Marino's [own 2023 service](https://mappeonline.pa.sm/arcgis/rest/services/basemap/Ortofoto_2023/MapServer/info/iteminfo) leaves its licence field blank.
 - **Türkiye overview (`satellite-tr`).** Keep the [WorldCover 2021 composite](https://registry.opendata.aws/esa-worldcover-vito-composites/)
-  and its [existing credit](../data-sources/imagery.md#türkiye) via
+  and its [existing credit](../data-sources/imagery.md#türkiye-armenia-and-georgia) via
   [Terrascope](https://docs.terrascope.be/Developers/WebServices/OGC/WMTSv2.html). The project page timed out on recheck. The newer
   [Copernicus quarterly collection](https://stac.dataspace.copernicus.eu/v1/collections/sentinel-2-global-mosaics) has public metadata but its
   [S3 data access](https://documentation.dataspace.copernicus.eu/APIs/S3.html) requires registration. The 27 December audit also

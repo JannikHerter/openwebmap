@@ -1,15 +1,19 @@
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect, useState } from "react";
+import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
+import { facilityLine } from "../place/facilities.ts";
 import { extraParams, parseQuery } from "../search/intent.ts";
 import type { AlongQuery } from "../search/photon.ts";
+import { type PlaceKinds, usePlaceKinds } from "../search/placeKinds.ts";
 import { type CategoryId, type ListedId, useAppState, useDispatch } from "../state.tsx";
 import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import {
   type AlongAnswer,
   type AlongPlace,
@@ -34,10 +38,12 @@ const BY_MODE: Record<StreetMode, CategoryId[]> = {
 const tagsOf = (id: ListedId) => CATEGORIES.find((c) => c.id === id)?.osmTags ?? [];
 
 /** "Tankstelle" and "pizza" are kinds of place, anything else a chain or a name. */
-export function alongQuery(text: string): AlongQuery {
-  const { intent, searchText } = parseQuery(text);
-  if (!intent || intent.location) return { name: searchText };
-  return { osmTags: intent.categories.flatMap(tagsOf), extra: extraParams(intent) };
+function alongQuery(text: string, table: PlaceKinds | null): AlongQuery {
+  const { intent, searchText } = parseQuery(text, table?.words);
+  if (!intent) return { name: searchText };
+  if (intent.location) return { name: text.trim() };
+  const osmTags = intent.categories.flatMap((id) => table?.kinds.get(id)?.osmTags ?? tagsOf(id));
+  return { osmTags, extra: extraParams(intent) };
 }
 
 function useAlongLayer(places: AlongPlace[] | undefined) {
@@ -112,7 +118,7 @@ function controllerOf() {
 /** "Fuel / charging / food along the route", a chain or a name. Each result can be a stop. */
 export function AlongRoute({ route }: { route: Route }) {
   const { formatDistance } = useDistances();
-  const { mode, waypoints, options } = useAppState();
+  const { mode, waypoints, options, selectedRoute } = useAppState();
   const dispatch = useDispatch();
   const [text, setText] = useState("");
   /** A chip, or what was typed and sent. */
@@ -120,7 +126,12 @@ export function AlongRoute({ route }: { route: Route }) {
   const [answer, setAnswer] = useState<AlongAnswer | "loading" | Failure>("loading");
   const [detours, setDetours] = useState<ReadonlyMap<string, number | null>>(new Map());
   const category = asked && "category" in asked ? asked.category : undefined;
+  const table = usePlaceKinds(!!text);
+  // A chip neither waits for the dictionary nor repeats its search when it arrives.
+  const kinds = category ? null : table;
   const found = asked && typeof answer === "object" ? answer : undefined;
+  const chargers = found?.charging;
+  const credits = new Set(found?.places.flatMap((p) => p.facility?.credit ?? []));
   useAlongLayer(found?.places);
 
   // Keep the search when a faster route arrives. Only a new mode changes the categories.
@@ -136,9 +147,10 @@ export function AlongRoute({ route }: { route: Route }) {
     if (!asked) return;
     setAnswer("loading");
     setDetours(new Map());
+    if (kinds === undefined) return;
     const { signal, abort } = controllerOf();
     const query =
-      "category" in asked ? { osmTags: tagsOf(asked.category) } : alongQuery(asked.text);
+      "category" in asked ? { osmTags: tagsOf(asked.category) } : alongQuery(asked.text, kinds);
     searchAlongRoute(shape, query, signal).then(
       (result) => {
         if (signal.aborted) return;
@@ -147,7 +159,7 @@ export function AlongRoute({ route }: { route: Route }) {
         const tell = (id: string, seconds: number | null) =>
           setDetours((known) => new Map(known).set(id, seconds));
         void findDetours(
-          { shape, maneuvers },
+          { shape, maneuvers, alternative: selectedRoute !== 0 },
           result.places,
           { mode, options, live },
           tell,
@@ -159,7 +171,7 @@ export function AlongRoute({ route }: { route: Route }) {
       },
     );
     return abort;
-  }, [asked, shape, maneuvers, mode, options, live]);
+  }, [asked, shape, maneuvers, mode, options, live, selectedRoute, kinds]);
 
   const full = waypoints.length >= MAX_WAYPOINTS;
   const addStop = (p: AlongPlace) => {
@@ -237,8 +249,19 @@ export function AlongRoute({ route }: { route: Route }) {
         {asked && answer === "too-many" ? (
           <p className="status error">{t("tooManyRequests")}</p>
         ) : null}
-        {found && !found.places.length ? <p className="muted">{t("nothingAlong")}</p> : null}
-        {found && !found.complete ? <p className="muted">{t("alongPartial")}</p> : null}
+        {found?.complete && !found.places.length ? (
+          <p className="muted">{t("nothingAlong")}</p>
+        ) : null}
+        {found && !found.complete ? (
+          <p className="muted">
+            {t("alongPartial")}{" "}
+            {asked && !found.places.length ? (
+              <button type="button" className="link-button" onClick={() => setAsked({ ...asked })}>
+                {t("tryAgain")}
+              </button>
+            ) : null}
+          </p>
+        ) : null}
         {found?.complete && found.total > found.places.length && found.places.length ? (
           <p className="muted">
             {t("alongSome", { shown: found.places.length, total: found.total })}
@@ -260,6 +283,16 @@ export function AlongRoute({ route }: { route: Route }) {
                     {t("alongAt", { dist: formatDistance(p.alongM) })}
                     {offRoute(p)}
                   </span>
+                  {p.facility ? (
+                    <span className="result-address">
+                      {[
+                        p.facility.location !== p.name && p.facility.location,
+                        facilityLine(p.facility),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  ) : null}
                 </span>
               </button>
               <button
@@ -275,6 +308,21 @@ export function AlongRoute({ route }: { route: Route }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {credits.size ? (
+        <p className="muted small">
+          <LicensedText text={[...credits].join(" · ")} />
+        </p>
+      ) : null}
+      {chargers?.length ? (
+        <p className="muted small charging-source">
+          <LicensedText
+            text={[
+              chargingSourcesLine(chargers.map((loc) => loc.source)),
+              ...new Set(chargers.flatMap((loc) => loc.publisher ?? [])),
+            ].join("; ")}
+          />
+        </p>
       ) : null}
     </section>
   );

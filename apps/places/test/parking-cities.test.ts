@@ -1,7 +1,11 @@
+import { zoneAt } from "@openwebmap/shared/zone-at";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OccupancyHistory } from "../src/occupancy-history.ts";
+import { publicUtrecht } from "../src/parking/directories.ts";
 import { local } from "../src/parking/readings.ts";
+import utrechtIds from "../src/parking/utrecht.json" with { type: "json" };
 import { ParkingStore } from "../src/parking.ts";
+import { createApp } from "../src/server.ts";
 
 // Small invented examples in the publishers' formats. All clocks refer to Sunday morning.
 const stamp = "2026-12-27T09:00:00+00:00";
@@ -274,6 +278,122 @@ describe("public parking counters", () => {
     expect(sites()).toMatchObject([{ free: 50 }]);
   });
 
+  it("serves only STAR's ordinary rider quota, withdraws closures and keeps no history", async () => {
+    const { refresh, store, history, poll } = setup("star");
+    const row = {
+      idparc: "A",
+      nom: "Nord",
+      coordonnees: { lon: -1.65, lat: 48.1 },
+      lastupdate: stamp,
+      etatouverture: "OUVERT",
+      etatremplissage: "LIBRE",
+      capaciteparking: 90,
+      capacitesoliste: 70,
+      jrdinfosoliste: 12,
+      capacitecovoiturage: 0,
+      jrdinfocovoiturage: 22,
+      jrdinfoelectrique: 5,
+      jrdinfopmr: 3,
+    };
+    const app = createApp({
+      parking: store,
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+    });
+    const url = `/v1/parking?cachedBbox=${poll.source.bounds.join(",")}`;
+    const snapshot = async () => (await app.request(`${url}&riders=1`)).json();
+    await refresh([
+      row,
+      { ...row, idparc: "B", etatremplissage: "COMPLET", jrdinfosoliste: 0 },
+      { ...row, idparc: "C", etatremplissage: "COMPLET" },
+      { ...row, idparc: "D", etatremplissage: "" },
+      { ...row, idparc: "E", jrdinfosoliste: 71 },
+      { ...row, idparc: "F", jrdinfosoliste: null },
+    ]);
+    expect(await (await app.request(url)).json()).toEqual({ sites: [] });
+    expect(await snapshot()).toMatchObject({
+      sites: [
+        {
+          id: "city:star.A",
+          name: "P+R Nord",
+          standardSpacesFor: "STAR",
+          capacity: 70,
+          free: 12,
+          publisher: "STAR – Keolis Rennes (ODbL 1.0), modified · 2026-12-27",
+          licenseUrl: "https://opendatacommons.org/licenses/odbl/1-0/",
+        },
+        { id: "city:star.B", free: 0 },
+      ],
+    });
+    expect(history.size).toBe(0);
+    const closed = { ...row, etatouverture: "FERME" };
+    await refresh([closed]);
+    expect(await snapshot()).toEqual({ sites: [] });
+    expect(poll.feed.status.itemCount).toBe(0);
+    vi.setSystemTime(now + 15 * 60_000);
+    await expect(refresh([closed])).rejects.toThrow();
+  });
+
+  it("leaves STAR alone until its shared daily quota resets, then resumes polling", async () => {
+    const { poll } = setup("star");
+    const reset_time = "2026-12-28T00:00:00Z";
+    const ask = vi.fn(async () => Response.json({ errorcode: 10003, reset_time }, { status: 429 }));
+    await expect(poll.refresh(ask, "test")).rejects.toThrow("429");
+    vi.setSystemTime(Date.parse(reset_time) - 1);
+    await poll.refresh(ask, "test");
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(poll.feed.status.lastError).toContain("429");
+    vi.setSystemTime(Date.parse(reset_time));
+    await poll.refresh(
+      async () => Response.json([{ etatouverture: "FERME", lastupdate: reset_time }]),
+      "test",
+    );
+    expect(poll.feed.status.lastSuccessAt).toBe("2026-12-28T00:00:00.000Z");
+  });
+
+  it("dates Strasbourg by the SIRAC clock and respects the sign even before zero", async () => {
+    const { refresh, sites, store } = setup("strasbourg");
+    const row = {
+      ident: 1,
+      nom_parking: "Parking Nord",
+      position: { lon: 7.72, lat: 48.57 },
+      parking_relais: "oui",
+      ts: "2026-12-27T09:52:30+00:00",
+      etat: 1,
+      infousager: "20",
+      total: 80,
+      libre: 23,
+    };
+    await refresh([
+      row,
+      { ...row, ident: 2, infousager: "COMPLET", libre: 3 },
+      { ...row, ident: 3, etat: 3, libre: 0, infousager: "COMPLET" },
+      { ...row, ident: 4, etat: 0, libre: 0 },
+      { ...row, ident: 5, etat: 2 },
+      { ...row, ident: 6, infousager: "COMPLET", libre: -1 },
+      { ...row, ident: 7, ts: "2026-12-27T09:40:00+00:00" },
+      { ...row, ident: 8, ts: "2026-12-27T10:05:00+00:00" },
+    ]);
+    expect(sites()).toMatchObject([
+      {
+        id: "city:strasbourg.1",
+        name: "P+R Nord",
+        free: 23,
+        updated: "2026-12-27T08:52:30.000Z",
+        publisher: "Eurométropole de Strasbourg (Licence Ouverte 1.0), modified · 2026-12-27",
+      },
+      { id: "city:strasbourg.2", free: 0 },
+      { id: "city:strasbourg.3", free: 0 },
+    ]);
+    vi.setSystemTime(now + 13 * 60_000);
+    expect((await store.inBbox(7.7, 48.5, 7.8, 48.6)).sites).toEqual([]);
+    vi.setSystemTime(Date.parse("2026-07-12T08:00:00Z"));
+    await refresh([{ ...row, ts: "2026-07-12T09:52:30+00:00" }]);
+    expect(sites()[0]?.updated).toBe("2026-07-12T07:52:30.000Z");
+  });
+
   it("respects Nantes's full threshold, skips subscriber-only counts and keeps it out of history", async () => {
     const { refresh, history, sites } = setup("nantes");
     const row = {
@@ -294,7 +414,7 @@ describe("public parking counters", () => {
 
 describe("parking directories", () => {
   it("joins Fintraffic by ID and reports one public car count without adding commuter or bike quotas", async () => {
-    const { poll, sites } = setup("fintraffic");
+    const { poll, sites, store, history } = setup("fintraffic");
     const location = { type: "Polygon", bbox: [24.8, 60.17, 24.802, 60.172] };
     const garage = {
       id: 1,
@@ -338,43 +458,50 @@ describe("parking directories", () => {
       { id: "city:fintraffic.1.public", free: 50, capacity: 70 },
       { id: "city:fintraffic.2.pr", name: "P+R Halli", free: 20 },
     ]);
+    const typical = vi.spyOn(history, "typical");
+    store.typical("city:fintraffic.1.public");
+    expect(typical).toHaveBeenCalledWith("city:fintraffic.1.public", zoneAt([24.801, 60.171]));
   });
 
-  it("only requests public Utrecht IDs present in both directories and checks each reply's ID", async () => {
-    const { poll, sites } = setup("utrecht");
+  it("intersects public Utrecht IDs without a runtime request to the municipal file", async () => {
+    const { poll, sites, store } = setup("utrecht");
     const base = "https://opendata.technolution.nl/opendata/parkingdata/v1";
-    const facility = (n: number) => {
-      const identifier = `89a90ce3-ff9b-44fc-b459-bb0cb7ce3c6${n}`;
-      return {
-        identifier,
-        name: "Centre - Centre",
-        limitedAccess: false,
-        dynamicDataUrl: `${base}/dynamic/${identifier}`,
-        locationForDisplay: { coordinatesType: "WGS84", longitude: 5.11, latitude: 52.09 },
-      };
+    const facility = (identifier: string) => ({
+      identifier,
+      name: "Centre - Centre",
+      limitedAccess: false,
+      dynamicDataUrl: `${base}/dynamic/${identifier}`,
+      locationForDisplay: { coordinatesType: "WGS84", longitude: 5.11, latitude: 52.09 },
+    });
+    const [first, restricted, outside, insecure, mismatch] = utrechtIds.slice(0, 5).map(facility);
+    if (!first || !restricted || !outside || !insecure || !mismatch) throw new Error("Missing IDs");
+    const directory = {
+      parkingFacilities: [
+        first,
+        { ...restricted, limitedAccess: true },
+        { ...outside, locationForDisplay: { ...outside.locationForDisplay, longitude: 6.16 } },
+        { ...insecure, dynamicDataUrl: insecure.dynamicDataUrl.replace("https:", "http:") },
+        mismatch,
+      ],
     };
+    expect(publicUtrecht(directory, "municipal").map((f) => f.identifier)).toEqual([
+      first.identifier,
+      insecure.identifier,
+      mismatch.identifier,
+    ]);
     const seen: string[] = [];
     await poll.refresh(async (url) => {
       seen.push(String(url));
-      if (String(url).includes("data.utrecht.nl"))
-        return Response.json({ parkingFacilities: [1, 2, 3, 4, 5].map(facility) });
       if (url === base)
         return Response.json({
           parkingFacilities: [
-            facility(1),
-            { ...facility(2), limitedAccess: true },
-            {
-              ...facility(3),
-              locationForDisplay: { ...facility(3).locationForDisplay, longitude: 6.16 },
-            },
-            { ...facility(4), dynamicDataUrl: "https://example.org/" },
-            facility(5),
-            facility(6),
+            ...directory.parkingFacilities,
+            facility("89a90ce3-ff9b-44fc-b459-bb0cb7ce3c66"),
           ],
         });
       return Response.json({
         parkingFacilityDynamicInformation: {
-          identifier: facility(1).identifier,
+          identifier: first.identifier,
           facilityActualStatus: {
             open: true,
             full: false,
@@ -385,7 +512,24 @@ describe("parking directories", () => {
         },
       });
     }, "test");
-    expect(seen.slice(2)).toEqual([facility(1).dynamicDataUrl, facility(5).dynamicDataUrl]);
-    expect(sites()).toMatchObject([{ name: "Centre", free: 2 }]);
+    expect(seen).toEqual([base, first.dynamicDataUrl, mismatch.dynamicDataUrl]);
+    expect(sites()).toMatchObject([
+      {
+        name: "Centre",
+        free: 2,
+        publisher: "Gemeente Utrecht / P-route (CC0 1.0), modified · 2026-12-27",
+      },
+    ]);
+
+    // A cached RDW listing with no count must give way to the city's live count.
+    const twin = {
+      id: "rdw:other",
+      source: "rdw",
+      name: "Garage Centre",
+      lngLat: [5.11, 52.09],
+      capacity: 20,
+    };
+    Object.assign(store, { nl: [twin] });
+    expect((await store.inBbox(...poll.source.bounds, true)).sites).toEqual(sites());
   });
 });

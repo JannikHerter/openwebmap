@@ -1,5 +1,5 @@
 import { PMTiles } from "pmtiles";
-import { readStored, writeStored } from "../lib/storage.ts";
+import { readStored } from "../lib/storage.ts";
 import { SPRITE_VERSION } from "../map/basemap/sprite-version.ts";
 import { rangeKey, SavingSource } from "./ranges.ts";
 
@@ -24,6 +24,7 @@ export interface OfflineArea {
   minZoom: number;
   maxZoom: number;
   tiles: number;
+  /** Saved archive ranges only, including indexes. */
   bytes: number;
   savedAt: string;
 }
@@ -34,20 +35,22 @@ export interface AreaPlan {
   tiles: number;
 }
 
-const AREAS_KEY = "offline-areas";
+export const areasKey = "offline-areas";
 /** The area being saved (unfinished.ts). */
 export const unfinishedKey = "offline-unfinished";
 export const BASEMAP_URL = "/tiles/basemap.pmtiles";
 /** The road number shields' own tiles (style.ts `SHIELD_TILES_SOURCE`). */
 const SHIELDS_URL = "/tiles/shields.pmtiles";
 export const BASEMAP_MAX_ZOOM = 15;
-/** How far out a saved area stays usable, and what one area may hold. */
-const ZOOM_OUT_LEVELS = 5;
-const ZOOM_IN_LEVELS = 3;
-const MAX_TILES = 4000;
+export const MAX_TILES = 4000;
 const PARALLEL = 6;
 /** Mean size of a basemap tile in a city, measured on our archive; for the estimate only. */
-const AVERAGE_TILE_BYTES = 45_000;
+export const AVERAGE_TILE_BYTES = 45_000;
+/** Each saveStyleAssets copy adds about 4.9 MB of page and bundle files, 0.8 MB of
+ * fonts and 0.45 MB of sprites (response bodies, before browser overhead). The
+ * service worker's own app cache is separate and stays when an area is deleted. */
+export const AREA_ASSET_BYTES = 6 * 1024 ** 2;
+export const FONT_LICENSE = "/map-assets/fonts/OFL.txt";
 const FONTS = ["Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic"];
 const GLYPH_RANGES = ["0-255", "256-511", "8192-8447"];
 
@@ -102,29 +105,14 @@ export function countTiles(bbox: Bbox, minZoom: number, maxZoom: number): number
   return total;
 }
 
-/** The most detail that fits the limit for this view. */
-export function planArea(bbox: Bbox, zoom: number): AreaPlan {
-  const current = Math.min(BASEMAP_MAX_ZOOM, Math.max(0, Math.floor(zoom)));
-  const minZoom = Math.max(0, current - ZOOM_OUT_LEVELS);
-  let maxZoom = Math.min(BASEMAP_MAX_ZOOM, current + ZOOM_IN_LEVELS);
-  while (maxZoom > minZoom && countTiles(bbox, minZoom, maxZoom) > MAX_TILES) maxZoom -= 1;
-  return { minZoom, maxZoom, tiles: countTiles(bbox, minZoom, maxZoom) };
-}
-
-export function estimateBytes(plan: AreaPlan): number {
-  return plan.tiles * AVERAGE_TILE_BYTES;
-}
-
 export function tooLarge(plan: AreaPlan): boolean {
   return plan.tiles > MAX_TILES;
 }
 
 export function readAreas(): OfflineArea[] {
-  const stored = readStored<unknown>(AREAS_KEY, []);
+  const stored = readStored<unknown>(areasKey, []);
   return Array.isArray(stored) ? (stored as OfflineArea[]) : [];
 }
-
-export const areasKey = AREAS_KEY;
 
 /** Stop the other workers on failure and drain any cache writes: the caller may delete the area. */
 async function run(jobs: (() => Promise<void>)[], controller: AbortController) {
@@ -173,6 +161,9 @@ async function saveStyleAssets(
       .filter((u) => u.origin === window.location.origin && u.pathname.startsWith("/assets/"))
       .map((u) => u.pathname),
   ];
+  // The glyphs come with a separate copyright and licence file. Keep it with every
+  // download, even on a first save where missing individual ranges are tolerated.
+  await cache.add(new Request(new URL(FONT_LICENSE, window.location.origin), { signal }));
   const urls = [
     "/",
     ...new Set(app),
@@ -267,33 +258,4 @@ export async function saveArea(
   } finally {
     signal.removeEventListener("abort", abort);
   }
-}
-
-/** Only the local label changes. Keep the latest download metadata and cache identity. */
-export function renameArea(id: string, label: string): boolean {
-  const areas = readAreas();
-  const area = areas.find((a) => a.id === id);
-  if (!area) return false;
-  const original = area.originalName ?? area.name;
-  const { originalName: _original, ...renamed } = area;
-  renamed.name = label.trim() || original;
-  // Storage may be full or disabled. Leave the editor open if the name didn't stick.
-  return writeStored(
-    AREAS_KEY,
-    areas.map((a) => {
-      if (a !== area) return a;
-      return renamed.name === original ? renamed : { ...renamed, originalName: original };
-    }),
-  );
-}
-
-export async function deleteArea(id: string): Promise<void> {
-  const areas = readAreas();
-  const area = areas.find((a) => a.id === id);
-  if (!area) return;
-  writeStored(
-    AREAS_KEY,
-    areas.filter((a) => a.id !== id),
-  );
-  await caches.delete(cacheName(area.cacheId ?? id));
 }

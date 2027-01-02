@@ -2,12 +2,21 @@
 // reports an observation time alongside a delay. Taking it for a predicted arrival
 // would move a train by hours. Rebuild only the matched calls and their deviations.
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { field, fields, int32 } from "./gtfs-rt.ts";
 
 type Call = [sequence: number, id: string, arrival: number, departure: number];
 type Trip = { route: string; days: Record<string, number>; calls: Call[] };
+export interface FoliRun {
+  trip: string;
+  date: string;
+  route: string;
+  direction: string;
+  calls: [sequence: number, stop: string, code: string, arrival: number, departure: number][];
+}
+
 export interface RtIndex {
+  foli?(feed: string, line: string, origin: string, departure: number): FoliRun | undefined;
   version(feed: string): string | undefined;
   route(feed: string, name: string): string | undefined;
   trip(feed: string, id: string): Trip | undefined;
@@ -18,6 +27,7 @@ export interface RtIndex {
 export function loadRtIndex(path: string): RtIndex | undefined {
   if (!existsSync(path)) return;
   const db = new DatabaseSync(path, { readOnly: true });
+  let foli: StatementSync | undefined; // older imports have no Föli table
   const version = db.prepare("SELECT version FROM versions WHERE feed=?");
   const route = db.prepare("SELECT route FROM lines WHERE feed=? AND name=?");
   const trip = db.prepare("SELECT route,days,calls FROM trips WHERE feed=? AND trip=?");
@@ -29,6 +39,21 @@ export function loadRtIndex(path: string): RtIndex | undefined {
   });
   const days = new Map<string, { date: string; trips: Map<string, Trip> }>();
   return {
+    foli(feed, line, origin, departure) {
+      foli ??= db.prepare(
+        "SELECT trip,date,route,direction,calls FROM foli_runs WHERE feed=? AND line=? AND origin=? AND departure=? LIMIT 2",
+      );
+      const rows = foli.all(feed, line, origin, departure);
+      const r = rows[0];
+      if (!r || rows.length !== 1) return;
+      return {
+        trip: String(r.trip),
+        date: String(r.date),
+        route: String(r.route),
+        direction: String(r.direction),
+        calls: JSON.parse(String(r.calls)),
+      };
+    },
     version(feed) {
       return version.get(feed)?.version as string | undefined;
     },
@@ -165,6 +190,8 @@ function checkedTrip(
   // Atoumod includes old trips in fresh snapshots. Only take timestamped predictions.
   const atoumod = feed === "fr-agregat-normandie";
   if (atoumod && (timestamp === undefined || relation !== 0)) return;
+  const moveuskadi = feed === "es-euskadi-euskotren" || feed === "es-euskadi-tuvisa";
+  if (moveuskadi && (timestamp === undefined || !date || !route || relation !== 0)) return;
   // No guessing the service day at night (including undated cancellations). Some
   // publishers give a bus after midnight the next day's date: with another id
   // nothing else would show it.
@@ -204,6 +231,7 @@ function checkedTrip(
   let previous = -1,
     lastDelay = 0;
   for (const u of updates) {
+    if (moveuskadi && (!u.id || u.seq === undefined)) return;
     const matches = trip.calls.filter(
       ([seq, name]) =>
         (u.id ? u.id === name : !byName && u.seq !== undefined) &&
@@ -212,6 +240,12 @@ function checkedTrip(
     const call = matches[0];
     if (!call || matches.length !== 1 || call[0] <= previous || u.relation > 2) return;
     previous = call[0];
+    // Euskotren repeats hours of schedules as absolute times, sometimes also
+    // the first stop of a live trip. Never propagate a delay across such a gap.
+    if (moveuskadi && u.dep?.delay === undefined) {
+      if (parts.length > 1) return;
+      continue;
+    }
     const out = [field(1, call[0]), field(4, call[1])];
     if (u.relation !== 0) out.push(field(5, u.relation));
     else

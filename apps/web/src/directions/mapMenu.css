@@ -1,0 +1,14 @@
+@media (width < 768px) {
+  /* Keep the menu pointing at the long press. Directions can leave too little map
+     for it on either side of the point, so let it open over the sheet. */
+  .view-directions .context-menu {
+    z-index: 3;
+  }
+
+  .view-directions .context-menu .maplibregl-popup-content {
+    /* MapLibre has at least half the screen on one side of the press, and at least
+       the sheet's height below it. Leave room for the 10px tip and 4px gap. */
+    max-block-size: calc(max(50dvh, var(--sheet-h, 0px)) - 16px);
+    overflow-y: auto;
+  }
+}

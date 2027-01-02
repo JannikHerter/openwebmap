@@ -181,6 +181,25 @@ describe("prepare_feeds", () => {
       "short.gtfs.zip",
     ]);
   });
+
+  it("keeps what it left out for the report, also of a folder it uses again", () => {
+    files();
+    const stub = `
+        python3() {
+          mkdir -p "$4"; echo x >>"$T/calls"
+          [[ $3 != *short* ]] || echo "    2 of 9 calls left out, at 1 stops in a wrong place: A (1) 72 km from B, trip t"
+          [[ $3 != *long* ]] || echo "    3 trips on 2026-12-11 left out, 5 in all nights, that also run in the service day before: lines N1"
+        }`;
+    const line =
+      "- **short**: 2 of 9 calls left out, at 1 stops in a wrong place: A (1) 72 km from B, trip t\n";
+    const nights =
+      "- **long**: 3 trips on 2026-12-11 left out, 5 in all nights, that also run in the service day before: lines N1\n";
+    for (const _ of [1, 2]) {
+      expect(prepare(stub)).toHaveLength(2);
+      expect(readFileSync(join(dir, "build/misplaced.md"), "utf8")).toBe(line);
+      expect(readFileSync(join(dir, "build/one-night.md"), "utf8")).toBe(nights);
+    }
+  });
 });
 
 describe("build", () => {
@@ -198,7 +217,7 @@ describe("build", () => {
         `T="$1" ROOT=x WALKS="$1/walks" WALKS_WANTED="$1/wanted" STREET_GRAPH=0 KILLED=0 n=0
         mkdir -p "$T/build"
         python3() { [[ \${!#} != imported ]] || { echo imported; exit 0; }; }
-        prepare_feeds() { :; }; disk_full() { false; }; feed_that_failed() { :; }
+        prepare_feeds() { :; }; station_exits() { :; }; disk_full() { false; }; feed_that_failed() { :; }
         write_config() { echo "    a:" >"$1"; }
         run_import() { ((++n > ${fails})); }
         # (as transit-feeds.py does: today's file first, then the one of the last import)

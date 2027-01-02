@@ -55,6 +55,36 @@ class TransitAreaTest {
     }
 
     @Test
+    fun `areas and plans use the same modes, even with a regional ticket`() = runTest {
+        val http = FakeHttp()
+        http.on(path) { ok("""{"features":[]}""") }
+        val api = TransitApi(http) { "en" }
+        val filters = TransitFilters(excludedModes = setOf(VehicleKind.BUS, VehicleKind.SUBWAY))
+        for (regional in listOf(false, true)) {
+            api.area(dom, 60, nine, regional, filters)
+            val modes = http.to(path).last().query.toMap().getValue("transitModes")
+            val trip = TransitQuery(dom, LngLat(7.1, 50.7), regionalOnly = regional, filters = filters)
+            assertEquals(planQuery(trip, "en").toMap()["transitModes"], modes)
+            assertTrue("TRAM" in modes && "REGIONAL_RAIL" in modes)
+            assertEquals(!regional, "HIGHSPEED_RAIL" in modes)
+            assertTrue(modes.split(",").none { vehicleKind(it) in filters.excludedModes })
+        }
+        api.area(dom, 60, nine, true, TransitFilters(excludedModes = setOf(VehicleKind.TRAIN)))
+        val withoutTrains = http.to(path).last().query.toMap().getValue("transitModes")
+        assertTrue("SUBWAY" in withoutTrains && "SUBURBAN" !in withoutTrains && "METRO" !in withoutTrains)
+    }
+
+    @Test
+    fun `when only planes are allowed but the ticket is regional, make no requests`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val filters = TransitFilters(excludedModes = VehicleKind.entries.toSet() - VehicleKind.PLANE)
+        assertEquals(NoTransitArea.NO_MODES, api.area(dom, 60, nine, true, filters).none)
+        assertTrue(api.plan(TransitQuery(dom, LngLat(7.1, 50.7), regionalOnly = true, filters = filters)).itineraries.isEmpty())
+        assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
     fun `says why there is none, and tells a busy server from one that cannot do this`() = runTest {
         val http = FakeHttp()
         val api = TransitApi(http) { "en" }

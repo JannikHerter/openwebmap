@@ -6,7 +6,7 @@ import { bearingDeg, type LngLat, pointAlong } from "../lib/geo.ts";
 import { useDark } from "../lib/theme.ts";
 import { streetColor, streetWidth } from "../map/basemap/layers.ts";
 import { gl } from "../map/gl.ts";
-import { BUILDINGS_3D_LAYER, LABELS_START_LAYER } from "../map/style.ts";
+import { BUILDINGS_3D_LAYER, CANOPY_LAYER, LABELS_START_LAYER } from "../map/style.ts";
 
 const SOURCE = "owm-street";
 const PAINT = "owm-markings";
@@ -207,7 +207,7 @@ export function useStreetScene(
         },
         id === SOURCE
           ? "owm-route-traffic"
-          : map.getLayer(BUILDINGS_3D_LAYER)
+          : !map.getLayer(CANOPY_LAYER) && map.getLayer(BUILDINGS_3D_LAYER)
             ? BUILDINGS_3D_LAYER
             : LABELS_START_LAYER,
       );

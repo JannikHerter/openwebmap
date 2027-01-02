@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { PinnedRoutes } from "../directions/PinnedRoutes.tsx";
+import { locateStart } from "../directions/shortcut.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
@@ -14,10 +15,10 @@ import { removePlace } from "../place/removePlace.ts";
 import { SharedListSection, ShareListDialog, useSharedList } from "../place/SharedList.tsx";
 import type { SavedPlace } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
-import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
-import { AddressText } from "./AddressText.tsx";
+import { ResumeTrip } from "../transit/ResumeTrip.tsx";
+import { placeDetail } from "./AddressText.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -96,10 +97,7 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
   ];
   if (!labelled.length) return null;
   const go = (place: Place) => {
-    dispatch({ type: "openDirections", to: place });
-    myLocationPlace()
-      .then((here) => dispatch({ type: "fillStart", place: here }))
-      .catch(() => {}); // no position: the start stays empty for the user to choose
+    dispatch({ type: "openDirections", to: place, startRequest: locateStart(dispatch) });
   };
   return (
     <section className="place-list shortcuts">
@@ -110,13 +108,7 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
               {icon}
               <span>
                 <span className="result-name">{text}</span>
-                <span className="result-address">
-                  {place.address ? (
-                    <AddressText text={place.address} country={place.country} />
-                  ) : (
-                    place.name
-                  )}
-                </span>
+                <span className="result-address">{placeDetail(place) ?? place.name}</span>
               </span>
             </button>
           </li>
@@ -147,6 +139,7 @@ export function HomePanel() {
         </ErrorBoundary>
       ) : null}
       <Shortcuts saved={saved} />
+      <ResumeTrip />
       <PinnedRoutes />
       <ParkedCar />
       {groups.map((g) => (

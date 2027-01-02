@@ -83,6 +83,29 @@ http://:8004 {
 			max_size 64KiB
 		}
 		import limit /route/{path.file} X-Question {http.request.body_base64}
+		# Take the writer's view before a live search. A poll that lands while Valhalla
+		# works is too late. Send no coordinates, and keep routing even without traffic.
+		@live path /api/route/route
+		reverse_proxy @live {$TRAFFIC_UPSTREAM} 127.0.0.1:8004 {
+			method GET
+			rewrite /routing-traffic?
+			header_up -*
+			lb_policy first
+			lb_try_duration 1s
+			lb_try_interval 10ms
+			fail_duration 5s
+			transport http {
+				dial_timeout 300ms
+				response_header_timeout 500ms
+			}
+			@known status 204
+			handle_response @known {
+				header X-Owm-Traffic-Missing {rp.header.X-Owm-Traffic-Missing}
+			}
+			handle_response {
+				header X-Owm-Traffic-Missing *
+			}
+		}
 	}
 }
 # … or, along a line that is known already, in the length of the line. Only as long as the question
@@ -175,6 +198,7 @@ http://:8080 {$OWM_SITE} {
 	header @tls Strict-Transport-Security "max-age=604800"
 	# The browser enforces what the app promises: no third-party requests at all, and no
 	# embedding (e.g. to trick someone into "Start sharing"). Blob workers: maplibre-contour.
+	# 'wasm-unsafe-eval' lets WebAssembly run (src/engine), not eval().
 	# (path_regexp, not path: `path` ignores case, but the files on disk don't, so /EMBED
 	# would get the embed's header on the app that try_files falls back to)
 	@framingDenied not path_regexp ^/embed(\.html)?$
@@ -182,7 +206,7 @@ http://:8080 {$OWM_SITE} {
 		# The page's own inline scripts (the start map, apps/web/src/first) by their hashes, which
 		# the web build writes next to it. Without that file they don't run and the app starts
 		# without the start map.
-		Content-Security-Policy "default-src 'self'; script-src 'self' {file./srv/web/first-csp.txt}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {file./srv/web/first-csp.txt}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		X-Frame-Options DENY
 	}
 	# The map other websites embed (apps/web/embed.html, src/embed/params.ts): any site may
@@ -383,13 +407,14 @@ http://:8080 {$OWM_SITE} {
 	# (scripts/data/import-transit.sh) and, for plans, by the transit service's limits.
 	#   v6/plan        itineraries          v6/stoptimes   departures at a stop
 	#   v6/trip        one trip's stops     v6/map/stops   stops in a map section
+	#   v6/chances     when one gets there with a plan's trips
 	# Plans go through the transit service (apps/transit): it computes the walks and shared
 	# vehicles to and from the stops with Valhalla and gives them to MOTIS (same API).
 	# Departure boards go through it too, to remove duplicate DELFI trains for both clients.
 	# GET only: offsets in a POST body would let a client skip our limits (with
 	# TRANSIT_PLAN_UPSTREAM=motis:8080 they would reach MOTIS)
 	@planOrBoard {
-		path /api/transit/v6/plan /api/transit/v6/stoptimes
+		path /api/transit/v6/plan /api/transit/v6/chances /api/transit/v6/stoptimes
 		method GET HEAD
 	}
 	handle @planOrBoard {
@@ -400,6 +425,21 @@ http://:8080 {$OWM_SITE} {
 			header_down -Access-Control-Allow-Origin
 			header_down -Access-Control-Allow-Headers
 			header_down -Access-Control-Allow-Methods
+		}
+	}
+	# How a trip does that somebody is on (the transit service's own: it takes the rides of a trip and a
+	# plan's parameters, and drops anything else, offsets too)
+	@follow {
+		path /api/transit/v6/follow
+		method POST
+	}
+	handle @follow {
+		request_body {
+			max_size 32KiB
+		}
+		uri replace /api/transit/ /api/ 1
+		reverse_proxy {$TRANSIT_PLAN_UPSTREAM} {
+			header_up X-Client-IP {client_ip}
 		}
 	}
 	# Park-and-ride and hiking car parks near a point, where a Tour to a goal can start, where

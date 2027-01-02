@@ -43,7 +43,7 @@
     <string name="aboutAddressesIntro">OpenWebMap bereitet Daten aus amtlichen Adressverzeichnissen für die Suche auf. Damit ergänzt die App Hausnummern, die in OpenStreetMap fehlen.</string>
     <!-- "dl-de/by-2-0" is the licence's identifier, not a range -->
     <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
-        <item>ACT Luxemburg (CC0)</item>
+        <item>ACT Luxemburg, BD-Adresses (CC0)</item>
         <item>Flämische Region, Wallonische Region und Region Brüssel-Hauptstadt über FÖD BOSA, BeST (CC BY 4.0)</item>
         <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
         <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
@@ -84,6 +84,7 @@
     <string name="addStop">Stopp hinzufügen</string>
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arriveBy">Ankunft bis %1$s</string>
+    <string name="routeEnd">Ende der Route</string>
     <string name="arrived">Sie haben Ihr Ziel erreicht</string>
     <string name="arriveLabel">Ankunft bis…</string>
     <string name="atm">Geldautomaten</string>
@@ -108,6 +109,8 @@
     <string name="carRouteTooFar">Das Ziel ist zu weit entfernt für eine Route.</string>
     <string name="channelNavigation">Navigation</string>
     <string name="channelTrip">Abbiegehinweise</string>
+    <string name="channelFollow">Fahrten mit Bus und Bahn</string>
+    <string name="channelFollowAlerts">Änderungen auf Ihrer Fahrt</string>
     <string name="charging">Ladestationen</string>
     <string name="clearRecent">Löschen</string>
     <string name="clearSearch">Suche leeren</string>
@@ -115,6 +118,7 @@
     <string name="close">Schließen</string>
     <string name="closedAhead">Straße voraus gesperrt: neue Route</string>
     <string name="closedAheadSpoken">Die Straße voraus ist gesperrt. Neue Route.</string>
+    <string name="closureAheadSpoken">Sperrung voraus. Neue Route.</string>
     <string name="closedNow">Geschlossen</string>
     <string name="legalNotice">Impressum</string>
     <string name="legalNoticePath">/impressum</string>
@@ -134,6 +138,7 @@
     <string name="journeyTimes">Gesamte Fahrt · %1$s</string>
     <string name="tripStops">Halte anzeigen</string>
     <string name="tripStopsUnavailable">Für diese Fahrt sind keine Halte verfügbar.</string>
+    <string name="internationalTrainStops">Bei internationalen Zügen können in dieser Liste Halte fehlen. Prüfe den Fahrplan des Bahnunternehmens.</string>
     <string name="showPreviousStops">Vorherige Halte anzeigen</string>
     <string name="hidePreviousStops">Vorherige Halte ausblenden</string>
     <string name="boardingStop">Einstieg</string>
@@ -145,6 +150,9 @@
     <string name="arrivals">Ankünfte</string>
     <string name="noArrivals">Keine Ankünfte in den nächsten Stunden.</string>
     <string name="noDepartures">Keine Abfahrten in den nächsten Stunden.</string>
+    <string name="noTimetableStop">Für diese Haltestelle haben wir ab %1$s noch keinen Fahrplan. Busse und Bahnen können trotzdem fahren.</string>
+    <string name="noTimetableSome">Hier können Abfahrten fehlen: Ab %1$s haben wir noch nicht alle Fahrpläne.</string>
+    <string name="noTimetableNear">In der Nähe von Start oder Ziel haben wir ab %1$s noch nicht alle Fahrpläne. Es können mehr Busse und Bahnen fahren.</string>
     <string name="departuresError">Abfahrten sind gerade nicht verfügbar.</string>
     <string name="arrivalsError">Ankünfte sind gerade nicht verfügbar.</string>
     <string name="chooseTime">Zeit wählen</string>
@@ -163,6 +171,7 @@
     <string name="expandPanel">Bereich zeigen</string>
     <string name="fasterRoute">Schnellere Route gefunden: %1$s Min. schneller</string>
     <string name="fasterRouteSpoken">Verkehr voraus. Neue Route, %1$s Minuten schneller.</string>
+    <string name="backToOldRoute">Zurück zur alten Route</string>
     <string name="fastest">Schnellste</string>
     <string name="shortest">Kürzeste</string>
     <string name="followingLocation">Folgt Ihrem Standort</string>
@@ -254,6 +263,11 @@
     <string name="offlineBegunElsewhere">%1$s von einem anderen Server heruntergeladen</string>
     <string name="offlineBegunOnly">%1$s heruntergeladen</string>
     <string name="offlineBegunTitle">Begonnene Downloads</string>
+    <string name="offlineCountries">Nach Land herunterladen</string>
+    <string name="offlineCountrySize">Regionen: %1$d · %2$s</string>
+    <string name="offlineQueued">Vorgemerkt</string>
+    <string name="offlineQueue">Warteschlange: %1$d</string>
+    <string name="offlineStopAll">Alle stoppen</string>
     <string name="offlineCancel">Abbrechen</string>
     <string name="offlineContinue">Fortsetzen</string>
     <string name="offlineDelete">%1$s löschen</string>
@@ -349,6 +363,9 @@
     <string name="routeOnPhone">Auf dem Handy berechnet: ohne Verkehrslage und Sperrungen.</string>
     <string name="routeTimeRestricted">Ein Teil der Strecke ist zu dieser Zeit für Autos gesperrt (z. B. eine Fußgängerzone mit Lieferzeiten): Dies ist die Route außerhalb dieser Zeiten.</string>
     <string name="routeTimeRestrictedShort">Teil der Strecke zu dieser Zeit für Autos gesperrt</string>
+    <string name="routeTrafficIncomplete">Bei der Berechnung dieser Route fehlten aktuelle Verkehrsdaten. Sie kann über eine gesperrte Straße führen.</string>
+    <string name="routeTrafficIncompleteShort">Sperrungen möglich</string>
+    <string name="routeTrafficIncompleteNav">Sperrungen möglich. Verkehrsdaten lückenhaft.</string>
     <string name="routePassesClosure">Es gibt keinen Weg um eine Straßensperrung herum: Diese Route führt hindurch. Die Straße ist womöglich nicht befahrbar.</string>
     <string name="routePassesClosureShort">Die Route führt durch eine Sperrung</string>
     <string name="routeTooFar">Zu weit für diese Fortbewegungsart (höchstens %1$s Luftlinie). Versuchen Sie eine andere.</string>
@@ -397,6 +414,46 @@
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
     <string name="recommendedConnection">Empfohlen</string>
+    <string name="followTitle">Ihre Fahrt</string>
+    <string name="followStart">Diese Fahrt begleiten</string>
+    <string name="followResume">Zurück zu Ihrer Fahrt</string>
+    <string name="followEnd">Fahrt beenden</string>
+    <string name="followGetOff">Aussteigen in</string>
+    <string name="followTake">Einsteigen in</string>
+    <string name="followThen">Dann</string>
+    <string name="followLeave">Losgehen um %1$s</string>
+    <string name="followWalk">Weiter zum Ziel</string>
+    <string name="followThere">Da um %1$s</string>
+    <string name="followMissing">%1$s in %2$s verpassen Sie wahrscheinlich.</string>
+    <string name="followMissed">%1$s ist ohne Sie gefahren.</string>
+    <string name="followCancelled">%1$s fällt aus.</string>
+    <string name="followSkips">%1$s hält nicht in %2$s.</string>
+    <string name="followBetter">Es gibt jetzt einen besseren Weg</string>
+    <string name="followTakeWay">So weiterfahren</string>
+    <string name="followNone">Kein anderer Weg gefunden. Planen Sie eine neue Fahrt ab Ihrem Standort.</string>
+    <string name="followNotOn">Ich sitze nicht drin</string>
+    <string name="followOn">Ich sitze in %1$s</string>
+    <string name="followStale">Keine Verbindung: Die Zeiten sind von %1$s.</string>
+    <string name="followHeld">Gerade keine Live-Zeiten: Die Verspätungen sind von %1$s.</string>
+    <string name="followTimetable">Gerade keine Live-Zeiten: Das sind die des Fahrplans.</string>
+    <string name="followInMinutes">in %1$s Min.</string>
+    <string name="followNow">jetzt</string>
+    <string name="followOver">Diese Fahrt ist zu Ende.</string>
+    <string name="followSilent">Benachrichtigungen sind aus. Sie erfahren nicht, wann Sie aussteigen müssen.</string>
+    <string name="chancesAsked">Wie sicher ist die Ankunft? Wird berechnet …</string>
+    <string name="chancesSure">Zu 95 %% bis %1$s da</string>
+    <string name="chancesUnsure">Zu 50 %% bis %1$s da, es kann aber viel später werden</string>
+    <string name="chancesInTime">Zu %1$s %% pünktlich da</string>
+    <string name="chancesGuess">Wahrscheinlich bis %1$s da (geschätzt)</string>
+    <string name="chancesGuessOpen">Es kann viel später werden (geschätzt)</string>
+    <string name="chancesGuessInTime">Wahrscheinlich pünktlich da (geschätzt)</string>
+    <string name="chancesGuessLate">Vielleicht nicht pünktlich da (geschätzt)</string>
+    <string name="chancesGuessNote">Nicht alle Verspätungen auf dieser Fahrt und auf den Wegen weiter, wenn ein Umstieg nicht klappt, sind gemessen. Deshalb ist das eine Schätzung ohne Prozentzahl.</string>
+    <string name="chancesNote">In der Hälfte der Fälle sind Sie bis %1$s da, in 95 von 100 bis %2$s. Verpasste Umstiege sind eingerechnet, mit dem nächstbesten Weg danach.</string>
+    <string name="chancesNoneInTime">Keine davon ist sicher genug pünktlich da. Sehen Sie sich frühere an.</string>
+    <string name="tripStartPast">Die vorgeschlagene Startzeit ist vorbei.</string>
+    <string name="onCallBooking">Rufverkehr · Meist ist eine Voranmeldung nötig</string>
+    <string name="checkBooking">Beim Betreiber nachfragen, ob eine Voranmeldung nötig ist</string>
     <string name="riskyChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, kommen Sie %3$s später an.</string>
     <string name="riskyLastChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, gibt es innerhalb eines Tages keine andere Verbindung.</string>
     <string name="ifMissedLater">Falls Sie %1$s verpassen: Ankunft %2$s, %3$s später</string>
@@ -418,10 +475,12 @@
     <string name="tripGoOnWith">Nehmen Sie stattdessen %1$s um %2$s: Ankunft %3$s.</string>
     <string name="tripSearchAgain">Andere Verbindungen suchen</string>
     <string name="tripNoTimeToChange">Zu wenig Zeit zum Umsteigen</string>
-    <string name="stepFree">Stufenlos</string>
+    <string name="preferStepFreeWalks">Stufenlose Wege bevorzugen</string>
     <string name="regionalOnly">Nur Nahverkehr</string>
     <string name="fewerTransfers">Weniger Umstiege</string>
     <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
+    <string name="transitChances">Zeigen, wie sicher die Ankunft ist</string>
+    <string name="transitChancesNote">Die Uhrzeit, zu der Sie in 95 von 100 Fällen da sind, egal was mit Ihren Umstiegen passiert, wo Verspätungen gemessen sind: bisher für Züge in Deutschland und in der Schweiz. Anderswo ist es eine Schätzung ohne Prozentzahl. Ein Versuch: Sagen Sie uns, wenn es nicht stimmt.</string>
     <string name="steps">Schritte</string>
     <string name="previewStep">Auf der Karte ansehen</string>
     <string name="stepNumber">Schritt %1$d von %2$d</string>
@@ -484,6 +543,8 @@
     <string name="toRoute">Begeben Sie sich zur Route auf der Karte.</string>
     <string name="towards">Richtung %1$s</string>
     <string name="traffic">Verkehr</string>
+    <string name="roadClosedAhead">In %1$s ist die Straße gesperrt.</string>
+    <string name="roadClosedAheadOn">In %1$s ist die Straße gesperrt: %2$s.</string>
     <string name="trafficAhead">In %1$s Verkehrsmeldung: %2$s.</string>
     <string name="trafficDelay">%1$s Min. langsamer wegen Verkehr</string>
     <string name="trafficEventGone">Diese Meldung ist beendet oder konnte nicht geladen werden.</string>
@@ -507,6 +568,8 @@
     <string name="transitError">Die ÖPNV-Auskunft ist gerade nicht erreichbar.</string>
     <string name="transitBusy">Gerade werden sehr viele Verbindungen gesucht. Versuche es gleich noch einmal.</string>
     <string name="transitLater">Später</string>
+    <string name="transitPageError">Weitere Verbindungen konnten nicht geladen werden. Versuche es noch einmal.</string>
+    <string name="transitPageEmpty">Für diesen Zeitraum wurden keine weiteren Verbindungen gefunden.</string>
     <string name="transitNone">Keine Verbindung gefunden.</string>
     <string name="transitSearching">Suche Verbindungen…</string>
     <string name="transitShort">ÖPNV</string>
@@ -537,6 +600,10 @@
     <string name="walkHasSteps">Dieser Weg hat Stufen oder eine Rolltreppe.</string>
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
+    <string name="stepsToFirstStop">Stufen oder Rolltreppe zur ersten Haltestelle</string>
+    <string name="stepsFromLastStop">Stufen oder Rolltreppe ab der letzten Haltestelle</string>
+    <string name="uncheckedToFirstStop">Weg zur ersten Haltestelle nicht auf Stufen geprüft</string>
+    <string name="uncheckedFromLastStop">Weg ab der letzten Haltestelle nicht auf Stufen geprüft</string>
     <string name="website">Webseite</string>
     <string name="reserveTable">Tisch reservieren · %1$s</string>
     <string name="menuLink">Speisekarte</string>
@@ -568,6 +635,7 @@
     <string name="nearbyPhotoCredit">Fotos: Wikimedia Commons · Urheber und Lizenzen</string>
     <string name="filterFree">Eintritt frei</string>
     <string name="nearby">In der Nähe</string>
+    <string name="nearbyZoomIn">Zoomen Sie in den Bereich, in dem Sie suchen möchten.</string>
     <string name="nearbyPlace">In der Nähe von %1$s</string>
     <string name="nearbyPin">In der Nähe des markierten Orts</string>
     <string name="open24h">24 Stunden geöffnet</string>
@@ -591,6 +659,8 @@
     <string name="searchAlongDrive">Entlang der Route suchen</string>
     <string name="searchingAlong">Suche entlang der Route …</string>
     <string name="nothingAlong">Nichts in der Nähe dieser Route gefunden.</string>
+    <string name="alongDistanceUnavailable">Entfernung unbekannt</string>
+    <string name="alongPassed">Vorbeigefahren</string>
     <string name="alongAt">nach %1$s</string>
     <string name="offRoute">%1$s abseits der Route</string>
     <string name="alongName">Kette, Name oder Art des Ortes</string>
@@ -629,15 +699,19 @@
     <string name="sacPartT1">T1 Wandern</string>
     <string name="sacPartT2">T2 Bergwandern</string>
     <string name="sacPartT3">T3 oder schwerer</string>
+    <string name="bikeMountainPath">%1$s. Teile des Wegs sind mit dem Rad möglicherweise nicht befahrbar.</string>
+    <string name="bikeMountainPathShort">%1$s-Weg eventuell nicht befahrbar</string>
     <string name="hardestPath">Schwierigster Weg: %1$s</string>
     <string name="noGradedPaths">Keine bewerteten Bergwege</string>
-    <string name="routeEndsShort">Die Route endet %1$s vor dem Ziel.</string>
+    <string name="modePartWay">Nur teils</string>
+    <string name="routeEndsShort">Die Route endet mit %1$s Abstand zum Ziel.</string>
     <string name="routeStartsFar">Die Route beginnt %1$s von deinem Start entfernt.</string>
     <string name="routeMissesStop">Die Route kommt nur bis %1$s an Zwischenziel %2$d heran.</string>
     <string name="routeGapNotInTime">Dieses Stück ist in der Zeit nicht enthalten.</string>
     <string name="routeShortHike">Der Weg dorthin ist vielleicht schwieriger, als deine Wandergrenze erlaubt.</string>
     <string name="hikeDifficultyParts">Schwierigkeit (SAC-Skala)</string>
     <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
+    <string name="wheelchairNearbyPath">Prüfe Eingang und Etage bei %1$s. Die Route führt über einen Weg direkt daneben, um Stufen zu vermeiden.</string>
     <string name="wheelchairUnchecked">Bordsteine, Breite und Steigung sind nicht geprüft: Teile dieses Weges können mit dem Rollstuhl unpassierbar sein.</string>
     <string name="wheelchairStepsShort">Diese Route hat Stufen oder eine Rolltreppe</string>
     <string name="wheelchairUncheckedShort">Bordsteine, Breite, Steigung ungeprüft</string>
@@ -647,6 +721,7 @@
     <string name="speedAuto">Automatisch</string>
     <string name="motorwaySpeedHint">Ändert nur die geschätzte Fahrzeit. Gemessene Verkehrsdaten haben Vorrang.</string>
     <string name="ecoRoute">Spritsparend (höchstens 100 km/h)</string>
+    <string name="truckDimensionsInvalid">Prüfe die Lkw-Maße unter „Optionen“.</string>
     <string name="truckHeight">Höhe (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
@@ -667,7 +742,6 @@
     <string name="tripCostSaved">Ihr Preis ist vom %1$s.</string>
     <string name="tripCostOnDevice">Ihr Preis bleibt auf diesem Gerät.</string>
     <string name="tripCostHint">Leer lassen, um den veröffentlichten Preis rund um den Start zu verwenden, wo es einen gibt.</string>
-    <string name="switchToRoute">Zur Route mit %1$s wechseln</string>
     <string name="lessLitres">≈ %1$s l weniger</string>
     <string name="lessKwh">≈ %1$s kWh weniger</string>
     <string name="driveFaster">%1$d Min. schneller</string>
@@ -692,7 +766,7 @@
     <string name="evChargeMin">≈ %1$s min laden</string>
     <string name="evTotal">Etwa %1$s Laden: %2$s mit den Stopps.</string>
     <string name="evAddStops">Zur Route hinzufügen</string>
-    <string name="evAssumes">Beginnt mit %1$s Akku und plant mit dem höheren Verbrauch: Auch dann bleiben an jeder Ladestation und am Ziel mindestens %2$s. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
+    <string name="evAssumes">Die Planung rechnet mit %1$s Akkuladung beim Start und dem höheren Verbrauch. Sie möchten an jeder Ladestation und am Ziel mindestens %2$s behalten. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
     <string name="evBasis">Der Verbrauch ergibt sich aus dem Tempo auf jeder Straße, %1$s und %2$s. Ihre Reichweite gilt als Herstellerangabe (WLTP). Auch Beladung, Wind und Fahrweise ändern ihn.</string>
     <string name="evClimb">%1$s m bergauf</string>
     <string name="evClimbUnknown">keinen Steigungen (Höhen nicht bekannt)</string>
@@ -704,6 +778,9 @@
     <string name="evFromTo">Akku %1$s → %2$s</string>
     <string name="evArrive">Ankunft mit ca. %1$s Akku.</string>
     <string name="evBelowReserve">Der Akku kann unter das fallen, was Sie behalten wollen.</string>
+    <string name="evStayShort">Aufenthalt zu kurz. Für die Reserve etwa %1$s Min. länger laden.</string>
+    <string name="evStayUnknown">Ladeleistung unbekannt. Prüfen Sie, ob Ihr Aufenthalt lang genug ist.</string>
+    <string name="evTotalStays">%1$s an Stopps. Insgesamt ca. %2$s.</string>
     <string name="evTimeUnknown">Ladezeit und Gesamtdauer unbekannt. Die Ladeleistung fehlt.</string>
     <string name="evNoStop">Die Reichweite reicht ohne Laden.</string>
     <string name="evPlanning">Ladestationen auf dem Weg werden gesucht …</string>
@@ -718,6 +795,8 @@
     <string name="plannedTimeHint">Übliche Fahrzeit. Live-Verkehr zählt nur bei sofortiger Abfahrt.</string>
     <string name="plannedIncomplete">Geplante Baustellen und Sperrungen konnten nicht für die ganze Strecke geprüft werden.</string>
     <string name="avoidPlanned">Geplante Sperrungen umfahren</string>
+    <string name="closuresInfoOnly">Diese Sperrmeldungen dienen nur zur Information. Sie ändern die Route nicht.</string>
+    <string name="someClosuresInfoOnly">Einige Sperrmeldungen dienen nur zur Information und ändern die Route nicht.</string>
     <string name="avoidPlannedImpossible">Die geplanten Sperrungen lassen sich auf dieser Fahrt nicht umfahren: Das ist die normale Route.</string>
     <string name="avoidPlannedImpossibleShort">Geplante Sperrungen nicht umfahrbar</string>
     <string name="avoidPlannedOne">Umfährt 1 geplante Sperrung</string>
@@ -763,6 +842,11 @@
     <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Bearbeitet nach ANM. Nur zur Information. Amtliche Warnungen beachten.</string>
     <string name="wxSourceMeteoalarm">Quelle: EUMETNET – MeteoAlarm (Bedingungen entsprechend CC BY 4.0)</string>
     <string name="wxWarnings">Wetterwarnungen</string>
+    <string name="wxNoneHere">Hier liegen keine Wetterwarnungen vor.</string>
+    <string name="wxNoneSampled">An den geprüften Punkten liegen keine Wetterwarnungen vor.</string>
+    <string name="wxUnavailable">Daten zu Wetterwarnungen sind nicht verfügbar.</string>
+    <string name="wxOutdated">Wetterwarnungen sind möglicherweise veraltet.</string>
+    <string name="wxIncomplete">Einige Wetterwarnungen fehlen möglicherweise.</string>
     <string name="wxMapTime">Zeitraum der Warnungen</string>
     <string name="wxMapLevels">Schwere, von mäßig bis extrem</string>
     <string name="wxMapModerate">Mäßig</string>
@@ -813,8 +897,11 @@
     <string name="airHourlyNote">Stündliche Messwerte der Stationen. Dazwischen wird nichts geschätzt. Aktuelle Messwerte sind vorläufig.</string>
     <string name="airAttributionEea">Messwerte © Europäische Umweltagentur (EEA), Stationen © Europäische Kommission. Index von OpenWebMap.</string>
     <string name="airProcessed">OpenWebMap rundet die Messwerte und berechnet den Index.</string>
-    <string name="airDatabase">Enthält die Liste Messwerte aus Zypern, stehen die Rechte von OpenWebMap an der gemeinsamen Stationsdatenbank unter CC BY-SA 4.0. Für die Daten der einzelnen Anbieter gelten deren Lizenzen.</string>
+    <string name="airDatabase">Enthält die Liste Messwerte aus Zypern oder von AirGradient, stehen die Rechte von OpenWebMap an der gemeinsamen Stationsdatenbank unter CC BY-SA 4.0. Für die Daten der einzelnen Anbieter gelten deren Lizenzen.</string>
     <string name="airProvisional">Vorläufig</string>
+    <string name="airSensor">PM2,5-Sensor zur Orientierung · kein Index</string>
+    <string name="airHourEnding">Stunde bis %1$s Uhr</string>
+    <string name="airSensorFiltered">Von OpenWebMap gefiltert</string>
     <string name="airMeasuredAt">Gemessen %1$s</string>
     <string name="airLatest">Neuester Messwert %1$s</string>
     <string name="airOld">Blasse Punkte: Messwert älter als 2 Stunden</string>
@@ -849,11 +936,14 @@
     <string name="venueCount">Sensorzählung %1$s</string>
     <string name="venueUsual">Übliche Anzahl pro Stunde</string>
     <string name="venueSensorNote">Sensoren können Personen mehrfach zählen, auch außerhalb der Öffnungszeiten.</string>
+    <string name="lastKnownAvailability">Letzte bekannte Verfügbarkeit</string>
+    <string name="lastKnownPrices">Zuletzt bekannte Preise</string>
     <string name="parkingLive">Freie Plätze jetzt</string>
     <string name="parkingFreeOneOf">1 von %1$s Plätzen frei</string>
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>
     <string name="parkingFreeOne">1 Platz frei</string>
     <string name="parkingFree">%1$s Plätze frei</string>
+    <string name="parkingRiders">Normale Stellplätze nur für Fahrgäste von %1$s</string>
     <string name="parkingFull">Voll</string>
     <string name="parkingUsual">Wie voll es meist ist</string>
     <string name="parkingUsualDay">Tag</string>
@@ -950,8 +1040,8 @@
     <string name="importHint">Aus Google Maps: Wählen Sie auf takeout.google.com „Gespeichert“ und „Maps (Meine Orte)“ und öffnen Sie die ZIP-Datei hier. Auch Dateien anderer Apps gehen: KML, KMZ, GPX, GeoJSON oder CSV mit Koordinaten.</string>
     <string name="importReading">Datei wird gelesen …</string>
     <plurals name="importReady">
-        <item quantity="one">%d Ort bereit</item>
-        <item quantity="other">%d Orte bereit</item>
+        <item quantity="one">%d Eintrag mit Koordinaten</item>
+        <item quantity="other">%d Einträge mit Koordinaten</item>
     </plurals>
     <plurals name="importRough">
         <item quantity="one">%d Ort nur ungefähr bekannt</item>
@@ -977,7 +1067,7 @@
         <item quantity="one">%d Ort importieren</item>
         <item quantity="other">%d Orte importieren</item>
     </plurals>
-    <string name="importTracks">Diese Datei enthält Tracks, aber keine Orte zum Speichern.</string>
+    <string name="importTracks">Die Route wird auf kartierten Straßen und Wegen berechnet und kann vom ursprünglichen GPX-Track abweichen.</string>
     <string name="importShapes">Linien, Tracks und Flächen in der Datei lassen sich nicht als Orte speichern.</string>
     <string name="importTooBig">Eine Datei ist zu groß. Wählen Sie bei Google Takeout nur „Gespeichert“ und „Maps (Meine Orte)“.</string>
     <string name="importDamaged">Ein Teil einer Datei ließ sich nicht lesen, es können also Orte fehlen. Falls es eine ZIP-Datei ist: Entpacken Sie sie und wählen Sie die Dateien darin aus.</string>
@@ -985,6 +1075,7 @@
         <item quantity="one">%d Ort importiert.</item>
         <item quantity="other">%d Orte importiert.</item>
     </plurals>
+    <string name="importAlreadySaved">Alle ausgewählten Orte sind bereits gespeichert.</string>
     <string name="importNone">In dieser Datei wurden keine neuen Orte gefunden.</string>
     <string name="importFull">Ihre gespeicherten Orte sind voll (höchstens %1$s): %2$s importiert, %3$s passten nicht mehr.</string>
     <string name="transferTitle">Orte von einem anderen Gerät</string>
@@ -1041,6 +1132,7 @@
     <string name="transitModesNote">Verbindungen mit mindestens einem ausgewählten Verkehrsmittel zuerst anzeigen.</string>
     <string name="transitModesUnavailable">Keine der gefundenen Verbindungen nutzt deine bevorzugten Verkehrsmittel. Hier sind Alternativen.</string>
     <string name="transitModesUnshared">Keine der Verbindungen ohne Leihfahrzeuge nutzt deine bevorzugten Verkehrsmittel. Hier sind Alternativen.</string>
+    <string name="transitModesFirst">Keine der Verbindungen in der ersten Liste nutzt deine bevorzugten Verkehrsmittel. Hier sind Alternativen.</string>
     <string name="ptRail">Zug</string>
     <string name="ptSuburban">S-Bahn</string>
     <string name="ptSubway">U-Bahn</string>
@@ -1179,6 +1271,8 @@
     <string name="lezCheckVehicle">prüfen Sie, ob Ihr Fahrzeug einfahren darf</string>
     <string name="lezCarRules">ohne Genehmigung brauchen Pkw mindestens %1$s (Diesel) oder %2$s (Benzin). Prüfen Sie Registrierung und Ausnahmen. Regeln aus OpenStreetMap, zuletzt bearbeitet am %3$s</string>
     <string name="lezInfo">Regeln</string>
+    <string name="shareTrackHint">Der Link enthält den Track nicht. Die Route wird von Start bis Ziel neu berechnet. Für den genauen Verlauf senden Sie die GPX-Datei.</string>
+    <string name="shareTrackLocationHint">Der Link lässt Ihren Standort frei und enthält den Track nicht. Die GPX-Datei enthält den Routenverlauf und Ihren genauen Standort.</string>
     <string name="exportRouteGpx">GPX-Datei</string>
     <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>
     <string name="pinRouteFailed">Die Verknüpfung ist nicht verfügbar.</string>
@@ -1194,6 +1288,7 @@
     <string name="roundTripLength">Länge der Rundtour</string>
     <string name="roundTripPlan">Rundtour planen</string>
     <string name="roundTripAnother">Andere Tour</string>
+    <string name="roundTripLong">Diese Rundtour ist mit %1$s deutlich länger als gewünscht. Probiere eine andere Richtung aus.</string>
     <string name="roundTripNeedsStart">Wählen Sie zuerst einen Start.</string>
     <string name="roundTripReplaces">Ersetzt Ziel und Zwischenstopps dieser Fahrt.</string>
     <string name="roundTripPoint">Punkt der Rundtour</string>
@@ -1201,10 +1296,13 @@
     <string name="meetingFind">Fairen Treffpunkt finden</string>
     <string name="meetingSearching">Suche…</string>
     <string name="meetingNone">Keine Cafés oder Restaurants in der Mitte gefunden.</string>
+    <string name="meetingNoRoute">Es wurden keine Routen für alle gefunden. Versuche ein anderes Verkehrsmittel oder einen anderen Startpunkt.</string>
     <string name="meetingFailed">Der Treffpunkt konnte nicht berechnet werden.</string>
+    <string name="trackOriginal">Originaler GPX-Track</string>
+    <string name="trackOriginalHint">Die Linie entspricht genau der Datei. Die Wegbeschreibung kann davon abweichen.</string>
     <string name="trackFollow">GPX-Track</string>
     <string name="trackPick">Track zum Folgen auswählen</string>
-    <string name="trackChoose">GPX-Datei folgen</string>
+    <string name="trackChoose">Route aus GPX berechnen</string>
     <string name="trackActive">Sie folgen Ihrem GPX-Track.</string>
     <string name="trackNotShared">Geteilte Links enthalten nur Start und Ziel.</string>
     <string name="trackClear">Beenden</string>
@@ -1218,6 +1316,7 @@
     <string name="junctionsPlaceholder">z. B. 12 45 7 33</string>
     <string name="junctionsPlan">Planen</string>
     <string name="junctionsHint">Der erste Knotenpunkt ist der nächste am Start (oder an der Kartenmitte). Auf der Karte mit der Ebene Rad- oder Wanderrouten.</string>
+    <string name="junctionsInvalid">Prüfe die Knotenpunkt-Nummern. Trenne sie mit Leerzeichen, zum Beispiel 12 45 7 33.</string>
     <string name="junctionsTooFew">Mindestens zwei Knotenpunkt-Nummern eingeben.</string>
     <string name="junctionsTooMany">Höchstens 40 Knotenpunkte pro Strecke.</string>
     <string name="junctionNotNear">Kein Knotenpunkt %1$s in der Nähe von Knotenpunkt %2$s.</string>
@@ -1238,6 +1337,7 @@
     <string name="reachHintCar">Die farbige Fläche zeigt, wie weit Sie von hier aus kommen. Autofahrzeiten berücksichtigen den aktuellen Verkehr.</string>
     <string name="reachHintTransit">Abfahrt %1$s, nach Fahrplan: So weit kommen Sie von Tür zu Tür, wenn Sie zur besten Minute losgehen. Eine Schätzung mit bis zu 20 min Fußweg an jedem Ende: Ein Fluss oder eine Autobahn dazwischen kann den Weg verlängern.</string>
     <string name="reachNoStops">Keine Haltestelle in 20 min Fußweg, von der wir einen Fahrplan haben.</string>
+    <string name="reachNoModes">Erlauben Sie mindestens ein öffentliches Verkehrsmittel, um das Gebiet zu sehen.</string>
     <string name="reachNoDepartures">Nach unseren Fahrplänen fährt hier in dieser Stunde nichts ab. Versuchen Sie eine andere Zeit.</string>
     <string name="reachNoTimetable">Unsere Fahrpläne gehen nur vom %1$s bis zum %2$s.</string>
     <string name="reachNoTransit">Dieser Server kann das Gebiet für Bus und Bahn noch nicht zeigen.</string>
@@ -1256,6 +1356,7 @@
     <string name="notUpdated">Noch keine Daten</string>
     <string name="items">%1$s Meldungen</string>
     <string name="matched">%1$s im Straßennetz zugeordnet</string>
+    <string name="sourceUpdateFailed">Letzte Aktualisierung fehlgeschlagen</string>
     <string name="sourceError">Fehler: %1$s</string>
     <string name="srcAutobahn">Autobahn GmbH – Verkehrsmeldungen</string>
     <string name="srcNdwSpeed">NDW – Geschwindigkeiten von Messschleifen</string>
@@ -1267,6 +1368,7 @@
     <string name="licAutobahn">Öffentliche Information der Straßenbaubehörde, ohne formale Lizenz</string>
     <string name="licNdw">NDW-Open-Data-Bedingungen (freie Nutzung mit Namensnennung)</string>
     <string name="useSharing">Leihräder und E-Scooter</string>
+    <string name="moreWithoutRentals">Weitere Verbindungen ohne Leihfahrzeug</string>
     <plurals name="sharingTrips">
         <item quantity="one">%1$d Fahrt, %2$s</item>
         <item quantity="other">%1$d Fahrten ab %2$s</item>
@@ -1285,7 +1387,7 @@
     <string name="rentCar">Mit einem Auto von %1$s</string>
     <string name="rentOpen">Seite des Anbieters öffnen</string>
     <string name="sharingData">Leihfahrzeuge:</string>
-    <string name="transitWheelchairNote">Die Wege zur ersten und von der letzten Haltestelle meiden Stufen und Rolltreppen. Umstiege und ob Bahnhöfe und Fahrzeuge stufenlos sind, sind noch nicht berücksichtigt: bitte beim Verkehrsunternehmen nachfragen.</string>
+    <string name="preferStepFreeWalksNote">Wir versuchen, auf den Wegen zur ersten und ab der letzten Haltestelle Stufen und Rolltreppen zu meiden. Verbindungen mit Stufen oder ungeprüften Wegen bleiben in der Liste und sind gekennzeichnet. Bitte erkundige dich beim Verkehrsunternehmen nach Umstiegen, Stationszugängen, Aufzügen und Fahrzeugen.</string>
     <string name="streetPhotos">Straßenfotos</string>
     <string name="streetView">Straßenansicht</string>
     <string name="photoNearby">In der Nähe aufgenommen</string>
@@ -1343,7 +1445,7 @@
     <string name="trafficAdvisory">Empfehlung, nicht verpflichtend</string>
     <string name="penalizedRoute">Langfristige Sperrmeldung – die Routenplanung meidet diese Straße wenn möglich</string>
     <string name="notPlacedRoute">Noch nicht dem Straßennetz zugeordnet – Routen können diese Straße noch nutzen</string>
-    <string name="usesMotorwayAnyway">Diese Route nutzt trotzdem eine Autobahn – es gibt keine sinnvolle Alternative.</string>
+    <string name="routeUsesMotorway">Diese Route führt über eine Autobahn.</string>
     <string name="causeMaintenance">Straßenunterhaltung</string>
     <string name="causeConstruction">Bauarbeiten</string>
     <string name="causeAccident">Unfall</string>
@@ -1352,7 +1454,9 @@
     <string name="causeObstruction">Hindernis</string>
     <string name="causeWeather">Wetter</string>
     <string name="arriveAround">Ankunft %1$s</string>
+    <string name="deviceTime">%1$s Gerätezeit</string>
     <string name="localTime">%1$s Ortszeit</string>
+    <string name="navLocalTime">%1$s Ortszeit</string>
     <string name="localTimeLabel">Ortszeit</string>
     <string name="localTimes">Zeiten in der Ortszeit der jeweiligen Haltestelle.</string>
     <string name="chooseCategory">Eine oder mehrere Kategorien wählen.</string>

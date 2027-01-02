@@ -64,23 +64,24 @@ internal suspend fun Geocoder.nearbyPlaces(
         } },
         ENOUGH,
     )
-    // In a city centre 50 mostly closed restaurants can hide the next open takeaway.
-    // Try the less common kinds once, at the same radius. Keep the chosen time on the phone.
+    // Widening returns the same nearest 50. Ask once for up to 100 at the same
+    // radius, and still try less common kinds (takeaways among closed restaurants).
     var kinds = tagged
-    if (open != null && tags.size > 1 && tagged.nearbyLimitReached && tagged.places.count(open) < ENOUGH) {
+    if (open != null && tagged.nearbyLimitReached && tagged.places.count(open) < ENOUGH) {
         val common = tagged.places.groupingBy { it.category?.replace('=', ':') }.eachCount().maxByOrNull { it.value }?.key
-        if (common != null && common in tags) {
-            val more = try {
-                findNearby(center, tags - common, usedKm, LIMIT, extra)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-            if (more != null) {
-                val places = (tagged.places + more.places.filter(::matches)).distinctBy { it.id }.filter(open)
-                kinds = Found(places.sortedBy { distanceM(center, it.lngLat) }.take(LIMIT), tagged.fromPhone || more.fromPhone)
-            }
+        suspend fun more(query: List<String>, limit: Int) = try {
+            findNearby(center, query, usedKm, limit, extra)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val expanded = more(tags, 2 * LIMIT)
+        val other = if (tags.size > 1 && common != null && common in tags) more(tags - common, LIMIT) else null
+        val replies = listOfNotNull(expanded, other)
+        if (replies.isNotEmpty()) {
+            val places = (tagged.places + replies.flatMap { it.places }.filter(::matches)).distinctBy { it.id }.filter(open)
+            kinds = Found(places.sortedBy { distanceM(center, it.lngLat) }.take(LIMIT), tagged.fromPhone || replies.any { it.fromPhone })
         }
     }
     slots?.release()

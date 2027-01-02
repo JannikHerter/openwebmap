@@ -2,6 +2,8 @@ package org.openwebmap.app.core.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import org.openwebmap.app.core.api.PhoneTrace
+import org.openwebmap.app.core.api.TransitFilters
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 
@@ -30,6 +32,8 @@ data class Place(
     val kind: String? = null,
     /** ISO country code, lower case ("de"). */
     val country: String? = null,
+    /** The state, as the search names it, where the public holidays depend on it (Germany). */
+    val state: String? = null,
     /** The town it is in, as the search named it (open reviews often name it: "Rijksmuseum Amsterdam"). */
     val city: String? = null,
     /** The geocoder's address in parts (the card puts a better one in its place: core/place/CardAddress.kt). */
@@ -42,10 +46,14 @@ data class Place(
     @Transient val otherNames: List<String> = emptyList(),
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
+    /** Power and its publisher for a charging stop, including one in a trip link. */
+    @Transient val charger: Charger? = null,
     /** Dated register details stay with the nearby list and card only. */
     @Transient val facility: org.openwebmap.app.core.api.Facility? = null,
     /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
     @Transient val visit: Visit? = null,
+    /** The coordinates are only a rough hint, even if the file also supplied an address. */
+    val approximate: Boolean = false,
 ) {
     val bounds: BBox?
         get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
@@ -53,6 +61,8 @@ data class Place(
     /** What charging there adds to the trip: nothing where the driver set how long they stay. */
     val chargingMinutes: Int get() = if (visit?.stayMin == null) plannedChargingMinutes else 0
 }
+
+data class Charger(val source: String, val powerKw: Double)
 
 /** How long a trip stays at a stop, and its times there (web: directions/visits.ts `Visit`). */
 data class Visit(
@@ -128,15 +138,18 @@ enum class WalkType { WALK, HIKE }
 val SAC_LEVELS = 1..6
 const val DEFAULT_HIKE_DIFFICULTY = 3
 
+val TRUCK_HEIGHT = 1.5..5.0
+val TRUCK_WEIGHT = 2.0..60.0
+
 @Serializable
 data class RouteOptions(
     val avoidTolls: Boolean = false,
     val avoidHighways: Boolean = false,
     val avoidFerries: Boolean = false,
     val vehicle: Vehicle = Vehicle.CAR,
-    /** Truck dimensions (only for `Vehicle.TRUCK`). */
-    val truckHeightM: Double = 4.0,
-    val truckWeightT: Double = 18.0,
+    /** Truck dimensions. Null means a shared trip needs a correction. */
+    val truckHeightM: Double? = 4.0,
+    val truckWeightT: Double? = 18.0,
     val bikeType: BikeType = BikeType.CITY,
     val walkType: WalkType = WalkType.WALK,
     /** Hike only: the hardest SAC level allowed (`SAC_LEVELS`). */
@@ -173,12 +186,19 @@ data class RouteOptions(
      * by public transport; docs/data-sources/transit.md#park-and-ride.
      */
     val parkRide: Boolean = false,
+    val transitFilters: TransitFilters = TransitFilters(),
     /**
      * Walking routes for a wheelchair (and step-free walks in public transport plans). Kept in
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
      */
     @kotlinx.serialization.Transient val wheelchair: Boolean = false,
+    /** Local and regional transport only. Like wheelchair, stored separately in Prefs. */
+    @kotlinx.serialization.Transient val regionalOnly: Boolean = false,
 ) {
+    val invalidTruck: Boolean
+        get() = vehicle == Vehicle.TRUCK &&
+            (truckHeightM == null || truckHeightM !in TRUCK_HEIGHT || truckWeightT == null || truckWeightT !in TRUCK_WEIGHT)
+
     fun speedRange(mode: TravelMode): IntRange? = when (mode) {
         TravelMode.CAR -> if (vehicle == Vehicle.CAR && !eco) 60..250 else null
         TravelMode.BIKE -> 5..60
@@ -235,6 +255,9 @@ data class Maneuver(
     val isArrival: Boolean get() = type == 4 || type == 5 || type == 6
 }
 
+/** A recorded line, or the numbered junctions to route through in order (web: FollowedTrack). */
+data class FollowedTrack(val points: List<LngLat>, val junctions: Boolean = false)
+
 data class Route(
     val id: String,
     val mode: TravelMode,
@@ -270,6 +293,8 @@ data class Route(
      * destination): this route passes it. Shown with a warning, never taken by itself.
      */
     val passesClosure: Boolean = false,
+    /** Some feeds had not reached the router when it chose these roads. */
+    val trafficIncomplete: Boolean = false,
     /** A live closure on the usual route, confirmed by routing again with closures ignored. */
     val avoidedClosure: TrafficEvent? = null,
     /**
@@ -277,6 +302,8 @@ data class Route(
      * its alternatives.
      */
     val nearbyStops: List<Int> = emptyList(),
+    /** Ends where avoiding steps needed an adjacent path. The entrance or floor may differ. */
+    val wheelchairEnds: List<Int> = emptyList(),
     /** How many stretches of busy road without a sidewalk a walk keeps: its alternatives take no more. */
     val busyRoads: Int = 0,
     /**
@@ -284,10 +311,14 @@ data class Route(
      * without live traffic, and closures are not known to it.
      */
     val onPhone: Boolean = false,
+    /** A ride found on the phone checks its hiking grades against the same downloaded graph. */
+    internal val bikeTrace: PhoneTrace? = null,
     /** The heights along the route (bike and walking previews), where the router has them. */
     val elevation: ElevationProfile? = null,
     /** Departure (epoch ms) of a car trip planned ahead; null = leaving now. */
     val departAt: Long? = null,
+    /** The driving intervals of a planned route, excluding time at stops. */
+    val plannedLegs: List<PlannedLeg> = emptyList(),
     /** Planned ahead with "route around planned closures": how many it avoids. */
     val plannedAvoided: Int? = null,
     /** Those closures can't be avoided (the only way in): this is the normal route. */
@@ -306,8 +337,22 @@ data class Route(
         get() = baselineTimeS?.let { timeS - it }?.takeIf { it >= 60 }
 }
 
-/** Heights along a route, a sample every 30 m, with what there is to climb. */
-data class ElevationProfile(val distancesM: List<Double>, val heightsM: List<Double>, val ascentM: Int, val descentM: Int)
+/** Through [endIndex] of the route shape, from departure to arrival (epoch ms). */
+data class PlannedLeg(val endIndex: Int, val leave: Long, val arrive: Long)
+
+/** Heights along a route, sampled every 30 m and at each stop, with what there is to climb. */
+data class ElevationProfile(val distancesM: List<Double>, val heightsM: List<Double>, val ascentM: Int, val descentM: Int) {
+    /** Switch samples at their midpoint, even where an interval ends early at a stop. */
+    fun nearestSample(distanceM: Double): Int {
+        var lo = 0
+        var hi = distancesM.lastIndex
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (distanceM < (distancesM[mid] + distancesM[mid + 1]) / 2) hi = mid else lo = mid + 1
+        }
+        return lo
+    }
+}
 
 /** A position from the device (or the simulation). */
 data class Fix(
@@ -369,6 +414,8 @@ data class TrafficEvent(
     val advisory: Boolean = false,
     /** The road it closes, each directed stretch as a polyline6 (`packages/shared` `TrafficEvent.closedRoads`). */
     val closedRoads: List<String> = emptyList(),
+    /** [closedRoads] is a ferry crossing that isn't running, not a road. */
+    val ferry: Boolean = false,
 )
 
 /** How busy a stretch of a car route is now (for colouring the route line). */
@@ -377,7 +424,10 @@ enum class CongestionLevel { MODERATE, SLOW, JAM }
 data class CongestionSpan(val level: CongestionLevel, val coordinates: List<LngLat>)
 
 /** Speed limit on a stretch of the route, in metres along it; `kph` null = no limit. */
-data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)
+data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?, val mph: Boolean? = null)
+
+/** One tunnel edge on the matched route. A tunnel can cross several edges or chunks. */
+data class TunnelEdge(val fromM: Double, val toM: Double, val kph: Int?)
 
 /**
  * A lane before a maneuver (Valhalla's OSRM-format `intersections[].lanes`; web:

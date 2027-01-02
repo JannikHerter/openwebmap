@@ -6,16 +6,20 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.chunkShape
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.simplifyLine
 import org.openwebmap.app.core.geo.snapToLine
+import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.extraParams
 import org.openwebmap.app.core.model.isCarCharger
+import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.parseQuery
 import java.net.URLEncoder
 import kotlin.math.ceil
@@ -25,7 +29,7 @@ import kotlin.math.min
 /*
  * "Search along the route" (fuel, charging, food, a chain …). A port of the web app's
  * directions/alongRoute.ts: one question to the geocoder for the whole route (`/along`), and the
- * places it answers in the order they come.
+ * places it answers in the order they come. Public feeds add charging stations and toilets.
  */
 
 /** What to look for along a route. */
@@ -38,9 +42,10 @@ data class AlongQuery(
 )
 
 /** "Tankstelle" and "pizza" are kinds of place, anything else a chain or a name (web: AlongRoute.tsx). */
-fun alongQuery(text: String): AlongQuery {
-    val (intent, searchText) = parseQuery(text)
-    if (intent == null || intent.location != null) return AlongQuery(name = searchText)
+fun alongQuery(text: String, language: String): AlongQuery {
+    val (intent, searchText) = parseQuery(text, kindWords(language))
+    if (intent == null) return AlongQuery(name = searchText)
+    if (intent.location != null) return AlongQuery(name = text.trim())
     return AlongQuery(intent.categories.flatMap { it.osmTags }, extraParams(intent.cuisine, intent.filters))
 }
 
@@ -53,7 +58,16 @@ data class AlongAnswer(
 )
 
 /** A place found along a route: how far along it comes, and how far off the line it is. */
-data class AlongPlace(val place: Place, val alongM: Double, val offRouteM: Double)
+data class AlongPlace(
+    val place: Place,
+    val alongM: Double,
+    val offRouteM: Double,
+    /** For the credit: city feeds can share a national site's id. */
+    val charging: ChargeLocation? = null,
+)
+
+/** Available for charging searches when the server is in use. */
+data class AlongCharging(val api: ChargingApi, val fallbackName: String, val limit: Int = MAX_ALONG)
 
 private const val MAX_QUERIES = 14
 private const val MAX_OFF_ROUTE_M = 1500.0
@@ -61,8 +75,8 @@ private const val MAX_OFF_ROUTE_M = 1500.0
 /** At most this many places are listed (the web app's `limit`). */
 const val MAX_ALONG = 40
 
-/** Charging stations asked for, the geocoder's most: some are for bikes only. */
-private const val MAX_CHARGERS = 100
+/** The geocoder's most, before matching registers or filtering out bike chargers. */
+private const val MAX_INDEX = 100
 
 /**
  * Points to search around: every ~4 km, at most MAX_QUERIES, start and end included. `fromM`:
@@ -99,11 +113,14 @@ fun alongTheLine(shape: List<LngLat>, places: List<Place>, maxOffM: Double = MAX
 private const val MAX_LINE_CHARS = 5500
 
 /** The line for the request, as exact as fits, and how far off the real one it may be. */
-internal fun lineToSend(shape: List<LngLat>): Pair<String, Double> {
+internal data class SearchLine(val line: String, val offM: Double, val points: List<LngLat>)
+
+internal fun lineToSend(shape: List<LngLat>): SearchLine {
     var offM = 50.0
     while (true) {
-        val line = encodePolyline(simplifyLine(shape, offM), 5)
-        if (URLEncoder.encode(line, "UTF-8").length <= MAX_LINE_CHARS) return line to offM
+        val points = simplifyLine(shape, offM)
+        val line = encodePolyline(points, 5)
+        if (points.size <= 2000 && URLEncoder.encode(line, "UTF-8").length <= MAX_LINE_CHARS) return SearchLine(line, offM, points)
         offM *= 2
     }
 }
@@ -120,16 +137,105 @@ suspend fun searchAlongRoute(
     query: AlongQuery,
     aheadOfM: Double? = null,
     carChargersOnly: Boolean = false,
+    charging: AlongCharging? = null,
+    facilitiesHttp: Http? = null,
 ): AlongAnswer {
     val part = if (aheadOfM == null) shape else partAhead(shape, aheadOfM) ?: return AlongAnswer(emptyList(), 0, true)
-    val (line, offM) = lineToSend(part)
-    val withinM = MAX_OFF_ROUTE_M + offM
-    val found = geocoder.placesAlong(line, withinM, query, if (carChargersOnly) MAX_CHARGERS else MAX_ALONG)
-        ?: return searchAroundPoints(geocoder, shape, query, aheadOfM, carChargersOnly)
-    val places = if (carChargersOnly) found.places.filter { isCarCharger(it.tags) } else found.places
-    // (twice: the line sent may be off to one side of the route, and the place to the other)
-    val near = if (aheadOfM == null) alongTheLine(shape, places, withinM + offM) else placesAhead(shape, aheadOfM, places, withinM + offM)
-    return AlongAnswer(near, found.total, found.complete)
+    val whole = lineToSend(part)
+    fun near(places: List<Place>, maxM: Double) =
+        if (aheadOfM == null) alongTheLine(shape, places, maxM) else placesAhead(shape, aheadOfM, places, maxM)
+    suspend fun fromIndex(limit: Int = if (carChargersOnly) MAX_INDEX else MAX_ALONG): AlongAnswer {
+        val withinM = MAX_OFF_ROUTE_M + whole.offM
+        val found = geocoder.placesAlong(whole.line, withinM, query, limit)
+            ?: return searchAroundPoints(geocoder, shape, query, aheadOfM, carChargersOnly)
+        val places = if (carChargersOnly) found.places.filter { isCarCharger(it.tags) } else found.places
+        // The line sent may be off to one side of the route, and the place to the other.
+        return AlongAnswer(near(places, withinM + whole.offM), found.total, found.complete)
+    }
+    // Trip planning only. One circle covers the whole corridor up to the service's 25 km limit.
+    if (facilitiesHttp != null && aheadOfM == null && query == AlongQuery(Category.TOILETS.osmTags)) {
+        val metres = cumulative(shape)
+        val length = metres.last()
+        val km = (length / 2 + MAX_OFF_ROUTE_M) / 1000
+        if (km > 25) return fromIndex()
+        val center = pointAlong(shape, metres, length / 2).point
+        return coroutineScope {
+            val rows = async { facilitiesHttp.facilities(center, km).filter { it.kind == "toilets" } }
+            // Match against up to 100 OSM hits before choosing the 40 to show.
+            val known = fromIndex(MAX_INDEX)
+            val toilets = rows.await()
+            val merged = withFacilities(known.places.map { it.place }, toilets, query.osmTags, center, km)
+            val mapped = known.places.mapIndexed { i, p -> p.copy(place = merged[i]) }
+            val added = alongTheLine(shape, merged.drop(mapped.size))
+            val complete = known.complete && toilets.size < 100 && (added.isEmpty() || known.total <= mapped.size)
+            AlongAnswer(spreadPlaces(mapped + added, length, null, MAX_ALONG), known.total + added.size, complete)
+        }
+    }
+    // The feed doesn't know names or OSM filters. A chip and a typed kind ask the same question.
+    if (charging == null || query != AlongQuery(Category.CHARGING.osmTags)) return fromIndex()
+
+    return coroutineScope {
+        // Cities can fill the 300-site reply before the stations between them get a chance.
+        // Start with 25 km. On long trips allow 17 pieces plus one for rounding at vertices,
+        // staying below the service's 300 km per request even on a 5,000 km route.
+        val length = lineLength(part)
+        val pieceM = (length / 17).coerceIn(25_000.0, 290_000.0)
+        val parts = if (length <= pieceM) listOf(whole) else chunkShape(densify(part, 1000.0), pieceM).map(::lineToSend)
+        val requests = parts.take(18).map { piece ->
+            async {
+                try {
+                    charging.api.along(piece.points, withinM = MAX_OFF_ROUTE_M + piece.offM)
+                } catch (_: ApiException) {
+                    null
+                }
+            }
+        }
+        var failure: ApiException? = null
+        val known = try {
+            fromIndex()
+        } catch (e: ApiException) {
+            failure = e
+            AlongAnswer(emptyList(), 0, false)
+        }
+        // As in Nearby, keep the mapped station when the feed describes the same site.
+        fun mapped(loc: ChargeLocation) = known.places.any { p ->
+            val d = distanceM(p.place.lngLat, loc.at)
+            d < 40 || (d < 200 && namesOperator(p.place.name, loc))
+        }
+        var complete = known.complete && requests.size == parts.size
+        val sites = HashMap<String, ChargeLocation>()
+        val added = ArrayList<Place>()
+        for (reply in requests.awaitAll()) {
+            // The service only returns the 300 nearest to the line.
+            if (reply == null || reply.locations.size >= 300) complete = false
+            for (loc in reply?.locations.orEmpty()) {
+                if (mapped(loc)) continue
+                val place = placeFromLocation(loc, charging.fallbackName)
+                if (sites.putIfAbsent(place.id, loc) == null) added += place
+            }
+        }
+        val extra = near(added, MAX_OFF_ROUTE_M)
+        if (extra.isEmpty()) {
+            failure?.let { throw it }
+            return@coroutineScope known.copy(complete = complete)
+        }
+        val all = known.places + extra
+        val shown = spreadPlaces(all, length, aheadOfM, charging.limit)
+        // Count distinct candidates. Unlisted geocoder hits can include the same sites.
+        AlongAnswer(shown.map { it.copy(charging = sites[it.place.id]) }, all.size, complete)
+    }
+}
+
+/** As in the geocoder's along.rs: the nearest per stretch, then the next nearest, in route order. */
+private fun spreadPlaces(places: List<AlongPlace>, length: Double, startM: Double?, limit: Int): List<AlongPlace> {
+    if (places.size <= limit) return places.sortedBy { it.alongM }
+    // While driving, keep the next stop even when a later one is closer to the road.
+    val next = startM?.let { places.minBy { it.alongM } }
+    val taken = IntArray(limit)
+    return places.sortedBy { if (it === next) -1.0 else it.offRouteM }.map { place ->
+        val stretch = min(limit - 1, ((place.alongM - (startM ?: 0.0)) / max(1.0, length) * limit).toInt())
+        place to taken[stretch]++
+    }.sortedBy { it.second }.take(limit).map { it.first }.sortedBy { it.alongM }
 }
 
 /** How far ahead a driver looks first. */
@@ -141,14 +247,17 @@ private const val NEXT_M = 100_000.0
  */
 suspend fun searchNextAlongRoute(
     geocoder: Geocoder, shape: List<LngLat>, query: AlongQuery, aheadOfM: Double, enough: Int, carChargersOnly: Boolean = false,
+    charging: AlongCharging? = null,
 ): AlongAnswer {
     val cum = cumulative(shape)
     val toM = aheadOfM + NEXT_M
-    if (toM >= cum.last()) return searchAlongRoute(geocoder, shape, query, aheadOfM, carChargersOnly)
+    // Several sites beside the current position could otherwise fill every row in the car.
+    val nextChargers = charging?.copy(limit = enough.coerceIn(1, MAX_ALONG))
+    if (toM >= cum.last()) return searchAlongRoute(geocoder, shape, query, aheadOfM, carChargersOnly, nextChargers)
     val next = shape.take(cum.indexOfFirst { it >= toM }) + pointAlong(shape, cum, toM).point
-    val found = searchAlongRoute(geocoder, next, query, aheadOfM, carChargersOnly)
+    val found = searchAlongRoute(geocoder, next, query, aheadOfM, carChargersOnly, nextChargers)
     if (found.places.size >= enough) return found
-    val rest = searchAlongRoute(geocoder, shape, query, toM, carChargersOnly)
+    val rest = searchAlongRoute(geocoder, shape, query, toM, carChargersOnly, charging)
     val seen = found.places.mapTo(HashSet()) { it.place.id }
     return AlongAnswer(found.places + rest.places.filter { it.place.id !in seen }, found.total + rest.total, found.complete && rest.complete)
 }

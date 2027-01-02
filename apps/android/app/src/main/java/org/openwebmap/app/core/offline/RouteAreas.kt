@@ -46,11 +46,21 @@ fun cellAt(p: LngLat): Int {
     return row * CELL_COLS + col
 }
 
-/** The same boxes as the server's cellBox. A route's enclosing box can have large gaps. */
-fun OfflineRegion.coverageBoxes(): List<BBox> = if (!isArea) listOfNotNull(bounds) else cells.map { id ->
-    val west = (id % CELL_COLS) * CELL_DEG - 180
-    val south = (id / CELL_COLS) * CELL_DEG - 90
-    BBox(west, south, west + CELL_DEG, south + CELL_DEG)
+/** Visit the server's cell boxes without allocating a list of them on every position fix. */
+internal inline fun OfflineRegion.forEachCoverageBox(visit: (Double, Double, Double, Double) -> Unit) {
+    if (!isArea) {
+        bounds?.let { visit(it.west, it.south, it.east, it.north) }
+        return
+    }
+    for (id in cells) {
+        val west = (id % CELL_COLS) * CELL_DEG - 180
+        val south = (id / CELL_COLS) * CELL_DEG - 90
+        visit(west, south, west + CELL_DEG, south + CELL_DEG)
+    }
+}
+
+fun OfflineRegion.coverageBoxes(): List<BBox> = buildList {
+    forEachCoverageBox { west, south, east, north -> add(BBox(west, south, east, north)) }
 }
 
 /** The cells' part of the server's file names: their ids in base 36, ascending, joined by "-". */

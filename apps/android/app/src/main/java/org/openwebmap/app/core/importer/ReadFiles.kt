@@ -2,7 +2,6 @@ package org.openwebmap.app.core.importer
 
 import kotlinx.coroutines.CancellationException
 import java.io.BufferedInputStream
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -13,7 +12,8 @@ import kotlin.math.min
 /*
  * Reads the files a user picked, a port of the web app's importer/readFiles.ts and zip.ts. A file of
  * another app comes as a stream here, so a ZIP is read from front to back: the photos of a whole
- * Google account in it are passed over, never kept.
+ * Google account in it are passed over, never kept. If an entry can't be unpacked, recoverZip
+ * tries to find the later entries in the ZIP's directory.
  */
 
 /** Bigger ones are no list of places: 3,000 (MAX_SAVED) with long notes take a few megabytes. */
@@ -33,8 +33,8 @@ private const val ZIP_START = "PK\u0003\u0004"
 class PickedFile(val name: String, val open: () -> InputStream?)
 
 /**
- * What is in the files. `tooBig`: something was left out because it was too big. `damaged`: a file
- * couldn't be read, or a ZIP only up to somewhere.
+ * What is in the files. `tooBig`: something was left out because it was too big. `damaged`: a file,
+ * or one in a ZIP, couldn't be read.
  */
 data class Imported(
     val items: List<ImportItem>,
@@ -124,7 +124,7 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
     fun read(files: List<PickedFile>): Imported {
         for (file in files) {
             try {
-                file.open()?.use { read(file.name, BufferedInputStream(it), files.size == 1) } ?: run { damaged = true }
+                file.open()?.use { read(file, BufferedInputStream(it), files.size == 1) } ?: run { damaged = true }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -137,12 +137,12 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
         return Imported(joinGoogle(items), shapes, tooBig, damaged, tracks)
     }
 
-    private fun read(name: String, input: BufferedInputStream, standalone: Boolean) {
+    private fun read(file: PickedFile, input: BufferedInputStream, standalone: Boolean) {
         // (a table can begin with "PK" too)
         input.mark(ZIP_START.length)
         val zip = ZIP_START.all { input.read() == it.code }
         input.reset()
-        if (zip) unzip(input, inside = false) else add(name, input, standalone)
+        if (zip) unzip(input, file.open, inside = false) else add(file.name, input, standalone)
     }
 
     /** The whole of a file, if it begins like one of ours (`wanted`) and isn't too big. */
@@ -184,29 +184,34 @@ private class FileReader(private val maxFile: Int, maxTotal: Int, private val pr
         damaged = damaged || read.damaged
     }
 
-    private fun unzip(input: InputStream, inside: Boolean) {
-        // (Latin 1 takes any bytes, where UTF-8 would give up on an old ZIP with "Orte in Köln.csv")
-        ZipInputStream(input, Charsets.ISO_8859_1).use { zip ->
-            while (true) {
-                val name = nameOf((zip.nextEntry ?: break).name)
-                if (WANTED.containsMatchIn(name)) {
-                    add(name, zip)
-                } else if (KMZ.containsMatchIn(name) && !inside) {
-                    // (Takeout packs the maps of Google My Maps as KMZ; other ZIPs in it are files from Drive)
-                    collect(zip) { true }?.let { bytes ->
-                        try {
-                            unzip(ByteArrayInputStream(bytes), inside = true)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            // the others still count
-                            damaged = true
-                        }
-                    }
+    private fun unzip(input: InputStream, reopen: () -> InputStream?, inside: Boolean) {
+        var completed = 0
+        try {
+            // (Latin 1 takes any bytes, where UTF-8 would give up on an old ZIP with "Orte in Köln.csv")
+            ZipInputStream(input, Charsets.ISO_8859_1).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    readEntry(nameOf(entry.name), zip, inside)
+                    // (its end is only found by unpacking it: here, where the user can stop it)
+                    while (zip.read(buffer) >= 0) proceed()
+                    completed++
                 }
-                // (its end is only found by unpacking it: here, where the user can stop it)
-                while (zip.read(buffer) >= 0) proceed()
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            damaged = true
+            recoverZip(reopen, completed, proceed) { zip, name -> readEntry(nameOf(name), zip, inside) }
+        }
+    }
+
+    private fun readEntry(name: String, zip: ZipInputStream, inside: Boolean) {
+        if (WANTED.containsMatchIn(name)) {
+            add(name, zip)
+        } else if (KMZ.containsMatchIn(name) && !inside) {
+            // Takeout packs the maps of Google My Maps as KMZ. Other ZIPs in it are files from Drive.
+            val bytes = collect(zip) { true } ?: return
+            unzip(bytes.inputStream(), { bytes.inputStream() }, inside = true)
         }
     }
 }

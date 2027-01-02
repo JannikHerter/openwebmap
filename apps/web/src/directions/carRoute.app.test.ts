@@ -59,6 +59,60 @@ test("car routes offer the fastest and shortest choices using the trip estimates
   expect(hint()).not.toBeNull();
 });
 
+test("choosing a motorway route warns only about that route when a faster one avoids it", async () => {
+  const from: LngLat = [7, 51];
+  const to: LngLat = [7.2, 51];
+  const trip = straightTrip([from, to], { summary: { time: 1200, has_highway: false } });
+  const motorway = straightTrip([from, to], {
+    lines: [[from, [7.1, 51.03], to]],
+    summary: { time: 1300, has_highway: true },
+  });
+  const { $$ } = await openApp("/?dir=7,51;7.2,51&mode=auto&avoid=highways", {
+    routes: straightRoutes(() => ({ trip, alternates: [{ trip: motorway }] })),
+  });
+  const cards = () => $$(".route-option");
+  await waitFor(() => expect(cards()).toHaveLength(2));
+  expect(cards()[0]?.textContent).toContain("Fastest");
+  const notice = () => screen.queryByText(/uses a motorway/);
+  expect(notice()).toBeNull();
+  await click(cards()[1]);
+  expect(notice()?.textContent).toBe("This route uses a motorway.");
+  await click(cards()[0]);
+  expect(notice()).toBeNull();
+});
+
+test.each(["primary", "late alternative"])(
+  "a failed motorway match on the %s leaves the first route selected without a fastest claim",
+  async (partial) => {
+    const from: LngLat = [7, 51];
+    const to: LngLat = [7.2, 51];
+    // Only the motorway needs a speed lookup. The router stub returns no matching edges.
+    const trip = straightTrip([from, to], {
+      summary: { time: 1300, has_highway: partial === "primary" },
+    });
+    const other = {
+      trip: straightTrip([from, to], {
+        lines: [[from, [7.1, 51.03], to]],
+        summary: { time: 1200, has_highway: partial === "late alternative" },
+      }),
+    };
+    const { $$ } = await openApp("/?dir=7,51;7.2,51&mode=auto", {
+      stored: { "route-options": { speeds: { auto: 90 } } },
+      routes: straightRoutes((body) => {
+        if (partial === "primary") return { trip, alternates: [other] };
+        return body.exclude_locations ? other : { trip };
+      }),
+    });
+    const cards = () => $$(".route-option");
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    expect(cards()[0]?.getAttribute("aria-pressed")).toBe("true");
+    expect(cards()[0]?.textContent).toContain("Shortest");
+    expect(screen.queryByText("Fastest")).toBeNull();
+    await click(cards()[1]);
+    expect(cards()[1]?.getAttribute("aria-pressed")).toBe("true");
+  },
+);
+
 test("car routes compare fuel and time with the selected route, for the chosen engine", async () => {
   const { $, $$ } = await openApp(DRIVE, {
     routes: {
@@ -107,6 +161,37 @@ test("a dropped pin routes before its address arrives and keeps a new edit", asy
   await act(async () => input.blur());
   await waitFor(() => expect(input.value).toBe("Named stop"));
   expect(drive.count("main")).toBe(1);
+});
+
+test("the mode tabs distinguish partial trips from completed ones, even after switching", async () => {
+  const start: LngLat = [7, 51];
+  const stop: LngLat = [7.05, 51];
+  const end: LngLat = [7.1, 51];
+  const { $ } = await openApp(`/?dir=${start};${stop};${end}&mode=pedestrian`, {
+    routes: straightRoutes((body) => {
+      // The car misses the stop by 330 m. The bike preview stops short, but its full route
+      // gets there. Walking gets within 110 m of every point.
+      const via: LngLat = [7.05, body.costing === "auto" ? 51.003 : 51.001];
+      const to: LngLat = body.costing === "bicycle" && body.directions_type ? [7.1, 51.003] : end;
+      const trip = straightTrip([start, via, to], { summary: { time: 600 } });
+      if (!body.directions_type) return { trip };
+      // The previews have lines but no arrival instructions.
+      return { trip: { ...trip, legs: trip.legs.map(({ shape }) => ({ shape })) } };
+    }),
+  });
+  const time = (mode: string) => $(`[data-mode="${mode}"] .mode-time`)?.textContent;
+  await waitFor(() => expect(time("pedestrian")).toBe("10 min"));
+  await waitFor(() => expect(time("auto")).toBe("Part way"));
+  await waitFor(() => expect(time("bicycle")).toBe("Part way"));
+  expect($(".route-ends-short")).toBeNull();
+  await click($("[data-mode=auto]"));
+  await waitFor(() => expect($(".route-ends-short")?.textContent).toContain("from stop 1"));
+  await click($("[data-mode=bicycle]"));
+  await waitFor(() => expect(time("bicycle")).toBe("10 min"));
+  await click($("[data-mode=pedestrian]"));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  expect(time("auto")).toBe("Part way");
+  expect(time("bicycle")).toBe("10 min");
 });
 
 test("the selected route starts first and only what a change affects is asked again", async () => {
@@ -223,6 +308,73 @@ test.each([
   await waitFor(() => expect($(".traffic-summary")?.textContent).toBe(says));
   expect($('.route-option[aria-pressed="true"]')?.textContent).toContain("Fastest");
   expect($$(".route-option")[0]?.getAttribute("aria-pressed")).toBe("false");
+});
+
+test("a route planned during the reset still warns after the feeds recover", async () => {
+  const { $ } = await openApp("/?dir=7,51;7.02,51&names=Origin|Destination&mode=auto", {
+    routes: {
+      ...straightRoutes(() =>
+        Response.json(
+          {
+            trip: straightTrip([
+              [7, 51],
+              [7.02, 51],
+            ]),
+          },
+          { headers: { "X-Owm-Traffic-Missing": "nl,de" } },
+        ),
+      ),
+      "/api/traffic/v1/sources": {
+        sources: [{ country: "DE", lastSuccessAt: new Date().toISOString() }],
+      },
+    },
+  });
+  await screen.findByText(/Live traffic was incomplete/);
+  expect($(".traffic-summary")).toBeNull();
+  expect($(".route-summary")).not.toBeNull();
+});
+
+test.each([
+  { usualS: 1500, says: "No delays known from live traffic data" },
+  { usualS: 1320, says: "3 min slower due to traffic" },
+])("a slower choice counts only traffic on its own roads: $says", async ({ usualS, says }) => {
+  const from: LngLat = [7, 51];
+  const to: LngLat = [7.2, 51];
+  const way = (lat: number, time: number) => ({
+    trip: straightTrip([from, to], { lines: [[from, [7.1, lat], to]], summary: { time } }),
+  });
+  const primary = way(51, 1200);
+  const own = later<object>();
+  let traces = 0;
+  const { $, $$ } = await openApp("/?dir=7,51;7.2,51&names=Origin|Destination&mode=auto", {
+    routes: {
+      ...straightRoutes(() => ({ ...primary, alternates: [way(51.03, 1500)] })),
+      "/api/traffic/v1/sources": {
+        sources: [{ country: "DE", lastSuccessAt: new Date().toISOString() }],
+      },
+      "/api/route/trace_route": async (request) => {
+        const body = await bodyOf(request);
+        if (body.costing_options?.auto?.speed_types.includes("current") !== false)
+          return { matchings: [] };
+        traces++;
+        return own.promise;
+      },
+    },
+  });
+  const summary = () => $(".traffic-summary")?.textContent;
+  const select = (i: number) => click($$(".route-option")[i]);
+  await waitFor(() => expect(summary()).toContain("No delays known"));
+  expect(traces).toBe(0);
+  await select(1);
+  await waitFor(() => expect(traces).toBe(1));
+  expect(summary()).toBeUndefined();
+  await own.resolve({ trip: { summary: { time: usualS } } });
+  await waitFor(() => expect(summary()).toBe(says));
+  await select(0);
+  expect(summary()).toContain("No delays known");
+  await select(1);
+  await waitFor(() => expect(summary()).toBe(says));
+  expect(traces).toBe(1);
 });
 
 test("the Start bar explains a closure only once lifting it changes the live route", async () => {

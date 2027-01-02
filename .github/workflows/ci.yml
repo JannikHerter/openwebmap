@@ -33,14 +33,26 @@ jobs:
     # arm64: 4 real cores, where the x64 runners' 4 are two cores with two threads each. What the
     # servers run is built and tried on x64 (`images`).
     runs-on: ubuntu-26.04-arm
+    outputs:
+      web_skipped: ${{ steps.web.outputs.skip_build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
+      - id: web
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: node scripts/ci/web-checks.ts
       - run: pnpm install --frozen-lockfile
+      # The app's shared logic (Rust), before the steps below that would each build it.
+      - uses: ./.github/actions/engine
+        with:
+          for: web
+      - run: engine/build.sh wasm apps/web/src/engine
       # what needs nothing but the packages, at the same time: the tests alone don't keep the
       # runner's 4 cores busy (many wait for a script they run)
       - parallel:
@@ -56,22 +68,34 @@ jobs:
           - name: Test
             run: |
               scripts/ci/install-test-tools.sh
-              pnpm test --maxWorkers=6
+              tests=()
+              if [[ "${{ steps.web.outputs.skip_tests }}" == true ]]; then
+                tests+=('--project=!@openwebmap/web')
+              fi
+              pnpm test --maxWorkers=6 "${tests[@]}"
+              # navigation's app tests by the rules shared with Android, until the old ones go
+              if [[ "${{ steps.web.outputs.skip_tests }}" != true ]]; then
+                OWM_SHARED_RULES=1 pnpm exec vitest run --project @openwebmap/web apps/web/src/nav
+              fi
           # the built app served through the real gateway config (Docker is available on ubuntu runners)
           - name: Web build and gateway
             run: |
+              if [[ "${{ steps.web.outputs.skip_build }}" == true ]]; then exit 0; fi
               pnpm --filter @openwebmap/web build
               scripts/ci/smoke-gateway.sh
       # for the budgets job: the very build this job checks
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.web.outputs.skip_build != 'true'
         with:
           name: web-dist
           path: apps/web/dist
           if-no-files-found: error
           retention-days: 1
 
-  # The Rust unit tests of the geocoder and of what it shares with the engine, the ranking
-  # (locally: pnpm --filter @openwebmap/geocoder test:rust).
+  # The Rust unit tests: the geocoder's (locally: pnpm --filter @openwebmap/geocoder test:rust)
+  # and those of engine/, the ranking it takes from there and the logic that the apps share
+  # (locally: cargo test in that folder). One job, so that a pull request doesn't wait for one
+  # more runner.
   geocoder:
     runs-on: ubuntu-latest
     permissions:
@@ -104,8 +128,12 @@ jobs:
       - run: cargo test --release --locked
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/geocoder
-      - run: cargo test --locked --all-features
-        if: steps.changed.outputs.skip != 'true'
+      # (owm-search is the geocoder's code, which isn't held to either)
+      - run: |
+          cargo fmt --check -p owm-core -p owm-ffi -p owm-store
+          cargo clippy --locked --workspace --exclude owm-search --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features
+        if: ${{ !cancelled() && steps.changed.outputs.skip != 'true' }}
         working-directory: engine
       # the same files needn't do this again (skip-unchanged.sh)
       - if: steps.changed.outputs.key && steps.changed.outputs.skip != 'true'
@@ -149,7 +177,8 @@ jobs:
             engine/crates/owm-search/testdata/address-vectors.json engine/crates/owm-search/src/countries.json \
             scripts/data/pack-routing.py scripts/data/regions.sh \
             packages/shared/src/fixtures/towns.tsv packages/shared/src/fixtures/closed-areas.tsv \
-            packages/shared/testdata/zones.json
+            packages/shared/testdata/zones.json \
+            engine
         env:
           PASSED: android${{ env.QUICK && '-quick' }}
           GH_TOKEN: ${{ github.token }}
@@ -176,6 +205,10 @@ jobs:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
+      - uses: ./.github/actions/engine
+        if: steps.changed.outputs.skip != 'true'
+        with:
+          for: android
       # our MapLibre's version is a hash of its patches (docs/android.md#our-maplibre)
       - run: |
           version=$(maplibre/build.sh version)
@@ -289,7 +322,7 @@ jobs:
         with:
           node-version: 24
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.check.result == 'success'
+        if: needs.check.result == 'success' && needs.check.outputs.web_skipped != 'true'
         with:
           name: web-dist
           path: apps/web/dist
@@ -301,8 +334,9 @@ jobs:
       - run: |
           mkdir -p .perf
           node scripts/ci/perf-budgets.ts --all --apk-bytes "$APK_BYTES" --baseline .perf/main.json --out .perf/metrics.json \
-            ${ANDROID_SKIPPED:+--without android.apk.debug}
+            ${ANDROID_SKIPPED:+--without android.apk.debug} ${WEB_SKIPPED:+--without-web-build}
         env:
+          WEB_SKIPPED: ${{ needs.check.outputs.web_skipped == 'true' && 'yes' || '' }}
           # the pull request doesn't touch the app: there is no APK to measure
           ANDROID_SKIPPED: ${{ needs.android.outputs.skipped }}
           APK_BYTES: ${{ needs.android.outputs.apk-bytes }}

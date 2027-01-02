@@ -150,6 +150,16 @@ impl Facilities {
 mod tests {
     use super::*;
 
+    // The overlay builder runs the same cases in scripts/data/extra-pois.test.ts.
+    #[test]
+    fn playground_access() {
+        let cases: Vec<(bool, BTreeMap<String, String>)> =
+            serde_json::from_str(include_str!("../testdata/playground-access.json")).unwrap();
+        for (expected, tags) in cases {
+            assert_eq!(public("playground", &tags), expected, "{tags:?}");
+        }
+    }
+
     #[test]
     fn access_is_independent_of_name_or_fee() {
         for (k, v) in [
@@ -178,7 +188,6 @@ mod tests {
             assert!(!public("drinking_water", &tags));
             assert!(public("toilets", &tags));
         }
-        assert!(!public("playground", &[("construction".into(), "playground".into())].into()));
         assert!(public(
             "toilets",
             &[("access".into(), "permissive".into()), ("fee".into(), "yes".into())].into()

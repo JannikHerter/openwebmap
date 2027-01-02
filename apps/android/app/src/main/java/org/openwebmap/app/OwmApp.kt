@@ -24,6 +24,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import okhttp3.Call
+import org.openwebmap.app.core.api.FollowAnswer
+import org.openwebmap.app.core.api.FollowedTrip
+import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
@@ -56,14 +59,17 @@ import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.PlacesApi
 import org.openwebmap.app.core.api.ChargingApi
+import org.openwebmap.app.core.api.AlongCharging
 import org.openwebmap.app.core.api.ParkingApi
 import org.openwebmap.app.core.live.LiveSharing
 import org.openwebmap.app.data.LivePrefs
 import org.openwebmap.app.data.ReviewKeys
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.TransitApi
+import org.openwebmap.app.core.nav.CoreDrive
 import org.openwebmap.app.core.nav.KnownTraffic
 import org.openwebmap.app.core.nav.NavigationSession
+import org.openwebmap.app.core.nav.OldDrive
 import org.openwebmap.app.core.nav.phoneExclusions
 import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.data.OkHttpApi
@@ -216,7 +222,7 @@ class AppContainer(
     val searchHttp = SearchHttp(
         http,
         engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
-        hasIndex = { offlineSearch.available().isNotEmpty() },
+        hasIndex = offlineSearch::hasIndex,
         areaSearch = AreaSearch({ routeAreas.areas.value.map { it.region } }, routeAreas::mapFile),
         connected = { connectivity.online.value },
         offlineFirst = { offlineActive },
@@ -245,10 +251,13 @@ class AppContainer(
         traffic,
         strings::arriveAtStop,
     )
-    val charging = ChargingApi(http)
-    val parking = ParkingApi(http)
+    val charging = ChargingApi(http) { clock() }
+    fun alongCharging(fallbackName: String) =
+        if (offlineActive || searchHttp.answersOnPhone()) null else AlongCharging(charging, fallbackName)
+
+    val parking = ParkingApi(http) { clock() }
     val occupancy = org.openwebmap.app.core.api.OccupancyApi(http)
-    val fuel = org.openwebmap.app.core.api.FuelApi(http)
+    val fuel = org.openwebmap.app.core.api.FuelApi(http) { clock() }
     val lez = org.openwebmap.app.core.api.LezZones(http) { settings.serverUrl }
     val junctions = org.openwebmap.app.core.trip.JunctionNetworks(http) { settings.serverUrl }
     val transit = TransitApi(http) { strings.language }
@@ -277,8 +286,32 @@ class AppContainer(
     private val voice = TtsVoice(context, { strings.locale }) { settings.prefs.value.guidanceVoice }
     /** The maps on the screens, for landmarks at turns. */
     val mapPois = org.openwebmap.app.map.MapPois()
-    private val navigationSession = NavigationSession(scope, router, traffic, strings, voice, knownTraffic) { !offlineActive }.also { it.landmarks = mapPois }
+    private val navigationSession = NavigationSession(
+        scope, router, traffic, strings, voice, knownTraffic,
+        trafficKnown = { !offlineActive },
+        rulesOf = { route, places -> if (settings.prefs.value.sharedNavigationRules) CoreDrive(route, places) else OldDrive(route, places) },
+    ).also { it.landmarks = mapPois }
     val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
+
+    /** The trip by public transport somebody is on. */
+    val following = org.openwebmap.app.nav.TripFollower(
+        scope,
+        object : org.openwebmap.app.nav.TripQuestions {
+            override suspend fun follow(trip: FollowedTrip) =
+                computeForServer(trip.server) { transit.follow(trip, clock()) }
+
+            override suspend fun withChances(trip: FollowedTrip, answer: FollowAnswer): FollowAnswer {
+                val asked = answer.plan?.chances ?: return answer
+                // (without them the times are as useful as before)
+                val known = try {
+                    computeForServer(trip.server) { transit.chances(asked) }
+                } catch (_: TransitException) {
+                    emptyMap()
+                }
+                return answer.copy(known = known)
+            }
+        },
+    ) { clock() }
 
     /** The live location share this phone runs (ADR 0009). */
     val live = LiveSharing(
@@ -307,7 +340,7 @@ class AppContainer(
         val phoneSearch = SearchHttp(
             org.openwebmap.app.core.timeline.PhoneOnly,
             engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
-            hasIndex = { offlineSearch.available().isNotEmpty() },
+            hasIndex = offlineSearch::hasIndex,
             offlineFirst = { true },
             phoneContext = SearchHttp.spareThread,
         )

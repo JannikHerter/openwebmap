@@ -35,10 +35,13 @@ it("tells a commit with its version from a tag, a branch and a bare commit", () 
 });
 
 it("every workflow names its actions by commit", () => {
-  const folder = join(import.meta.dirname, "../../.github/workflows");
-  const found = readdirSync(folder).flatMap((name) =>
-    unpinned(readFileSync(join(folder, name), "utf8")).map((action) => `${name}: ${action}`),
-  );
+  const folder = join(import.meta.dirname, "../../.github");
+  // (and the steps that several workflows share, in .github/actions)
+  const found = readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".yml"))
+    .flatMap((name) =>
+      unpinned(readFileSync(join(folder, name), "utf8")).map((action) => `${name}: ${action}`),
+    );
   expect(
     found,
     "write `uses: <action>@<commit> # v<version>` (docs/development.md#pinned-actions)",

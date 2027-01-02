@@ -10,8 +10,6 @@ import kotlin.math.sin
  * Round trips: a port of the web app's trip/roundTrip.ts.
  */
 
-/** Roads wind: a route through points on a circle is about this much longer than the circle. */
-private const val ROAD_FACTOR = 1.3
 private const val EARTH_M_PER_DEG = 111_320.0
 
 /** The loop lengths offered per mode, in km (web: TripTools' `LOOP_KM`); the second is the first choice. */
@@ -25,8 +23,15 @@ fun loopLengthsKm(mode: TravelMode): List<Int> = when (mode) {
  * Three stops on a circle that passes through the start, for a loop of about `distanceM`.
  * `bearing` is the direction the loop leans towards; a different one gives another loop.
  */
-fun roundTripPoints(start: LngLat, distanceM: Double, bearing: Double): List<LngLat> {
-    val radius = distanceM / (2 * PI * ROAD_FACTOR)
+fun roundTripPoints(start: LngLat, distanceM: Double, bearing: Double, mode: TravelMode): List<LngLat> {
+    // Allow for detours between stops. With the walking and cycling factor, drives from
+    // city centres ran about 20% long at 25–50 km and 10% long at 100–200 km.
+    val roadFactor = when {
+        mode != TravelMode.CAR -> 1.3
+        distanceM <= 50_000 -> 1.6
+        else -> 1.4
+    }
+    val radius = distanceM / (2 * PI * roadFactor)
     val lonScale = EARTH_M_PER_DEG * cos(start.lat * PI / 180)
     fun offset(metres: Double, degrees: Double, from: LngLat): LngLat {
         val a = degrees * PI / 180
@@ -37,9 +42,16 @@ fun roundTripPoints(start: LngLat, distanceM: Double, bearing: Double): List<Lng
     return listOf(90.0, 180.0, 270.0).map { step -> offset(radius, bearing + 180 + step, centre) }
 }
 
-/** True for a round trip: back at the start, with stops in between (web: state.tsx `isLoop`). */
+/** True for a round trip: back at the start, with stops in between (web: trip/roundTrip.ts `isLoop`). */
 fun isLoop(stops: List<LngLat?>): Boolean {
     val first = stops.firstOrNull()
     val last = stops.lastOrNull()
     return stops.size >= 4 && first != null && last != null && first.lon == last.lon && first.lat == last.lat
+}
+
+/** A big detour on the generated drive, never on a loop the user has since edited. */
+fun longDriveLoop(stops: List<LngLat?>, km: Int, bearing: Double, lengthM: Double): Boolean {
+    if (lengthM < 1.5 * km * 1000 || !isLoop(stops)) return false
+    val start = stops.first() ?: return false
+    return stops == listOf(start) + roundTripPoints(start, km * 1000.0, bearing, TravelMode.CAR) + start
 }

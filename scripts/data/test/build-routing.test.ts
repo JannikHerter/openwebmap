@@ -170,7 +170,10 @@ describe("build-routing.sh", () => {
     );
     expect(calls()).not.toContain("docker compose");
     expect(config("build.json")).toEqual({ max_cache_size: 200_000_000 });
-    expect(config("valhalla.json")).toEqual({ max_cache_size: 1_000_000_000 });
+    expect(config("valhalla.json")).toEqual({
+      max_cache_size: 1_000_000_000,
+      owm_limit_speeds: true,
+    });
   });
 
   it("takes the list of closed ferries along, and builds no extract made with another", async () => {
@@ -211,6 +214,7 @@ describe("build-routing.sh", () => {
     expect(r.code, r.out).toBe(0);
     expect(calls()).not.toContain("compiled");
     expect(calls()).toContain("--entrypoint bash example/valhalla:1 -c");
+    expect(config("valhalla.json")).not.toHaveProperty("owm_limit_speeds");
     expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles"))).toBe(false);
   });
 
@@ -283,7 +287,20 @@ describe("build-routing.sh", () => {
       max_cache_size: 1_000_000_000,
       use_lru_mem_cache: false,
       lru_mem_cache_hard_control: false,
+      owm_limit_speeds: true,
     });
+  });
+
+  it("builds with the limits of the season in which the graph is used", async () => {
+    expect((await buildRouting()).code).toBe(0);
+    expect(calls()).toMatch(/-e VALHALLA_SEASON=(0[1-9]|1[0-2])[0-3]\d /);
+    expect((await buildRouting({ VALHALLA_SEASON: "0" })).code).toBe(0);
+    expect(calls()).toContain("-e VALHALLA_SEASON=0 ");
+    for (const VALHALLA_SEASON of ["2026-12-01", "0100", "0431", "1239"]) {
+      const wrong = await buildRouting({ VALHALLA_SEASON });
+      expect(wrong.code).toBe(1);
+      expect(wrong.out).toContain("VALHALLA_SEASON must be a day as MMDD, or 0");
+    }
   });
 
   it("checks cache and storage options before removing a pending graph", async () => {
@@ -347,8 +364,12 @@ describe("build-routing.sh", () => {
     expect((await buildRouting({}, "swap")).out).toContain("no finished build");
     writeFileSync(stamp, "netherlands-latest.osm.pbf");
     expect((await buildRouting({}, "swap")).out).toContain("different extracts");
-    writeFileSync(stamp, inputs);
+    // (going back to a published graph: regions.sh has got another file since)
+    const published = { STAGED_ROUTING_INPUTS: "netherlands-latest.osm.pbf" };
     writeFileSync(join(next, "admins.sqlite"), "broken");
+    expect((await buildRouting(published, "swap")).out).toContain("cannot check admins.sqlite");
+    writeFileSync(stamp, inputs);
+    expect((await buildRouting(published, "swap")).out).toContain("different extracts");
     // The remote wrapper must not roll a healthy live graph back to an older
     // generation if the staged graph was rejected before the first rename.
     mkdirSync(join(root, "data/valhalla-old"));

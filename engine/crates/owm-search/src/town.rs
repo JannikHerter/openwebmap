@@ -108,6 +108,33 @@ pub fn street_typed(names: &Names, typed: &[String], same: &[(String, Vec<String
     besides(&today(names), &typed, same, count).iter().any(Vec::is_empty)
 }
 
+/// The street's town, quarter or postcode was typed too, not only its name and perhaps the country: "Hoofdstraat
+/// Haren", but not "Rue Haute France". A word of the name typed says nothing about the town.
+pub fn town_typed(
+    e: &dyn Index,
+    missing: &Missing,
+    info: &Info,
+    typed: &[String],
+    same: &[(String, Vec<String>)],
+) -> Answer<bool> {
+    let mut town: HashSet<String> = info.pc.iter().flat_map(|pc| text::words(pc)).collect();
+    town.extend(info.pc.as_deref().map(text::norm_postcode));
+    for id in info.a[..=CITY].iter().filter(|id| **id != 0) {
+        // ("France" isn't Tremblay-en-France)
+        town.extend(town_words(&missing.now(e.part(*id))?.flatten().unwrap_or_default(), &[typed.to_vec()]));
+    }
+    // (every word typed, so not an "alt_name" like "Weg te Haren")
+    let names = today(&info.n);
+    let whole = |(k, n): &(&String, &String)| {
+        besides(&Names::from([((*k).clone(), (*n).clone())]), typed, same, |_| true).iter().any(Vec::is_empty)
+    };
+    let name = word_set(names.iter().filter(whole).map(|(_, n)| n));
+    // (still typing: "Hare", but "FR" isn't Frévent)
+    let begins = |w: &String| long(w) && town.iter().any(|t| t.starts_with(w.as_str()));
+    let of = |words: &HashSet<String>, w: &String| words.contains(w) || others(same, w).iter().any(|o| words.contains(o));
+    Ok(typed.iter().any(|w| (of(&town, w) || begins(w)) && !of(&name, w)))
+}
+
 /// The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am Main, but "Baza"
 /// isn't Cortes de Baza.
 fn town_words(names: &Names, typed: &[Vec<String>]) -> HashSet<String> {
@@ -227,7 +254,10 @@ impl Found {
     }
 
     /// A house on a street: its document and details, the words of its name and whether the whole name
-    /// was typed. `parts`: the names of the house's own quarter.
+    /// was typed. `parts`: the names of the house's own quarter. `around`: the municipality typed, if the
+    /// house is in a village of it. That is no other town, but the town's street still comes before houses
+    /// that are in one ("Kalverstraat 1 Utrecht": De Meern, a village of Utrecht, then Utrecht's
+    /// street, then Loosdrecht in the province).
     pub fn house(
         &mut self,
         e: &dyn Index,
@@ -235,7 +265,7 @@ impl Found {
         (target, lon, lat, postcode): (Target, f64, f64, Option<String>),
         reading: usize,
         (street, info, name, whole): (u32, &Info, &HashSet<String>, bool),
-        parts: &[Option<Names>],
+        (parts, around): (&[Option<Names>], &[String]),
     ) -> Answer<()> {
         if self.there {
             return Ok(());
@@ -243,9 +273,13 @@ impl Found {
         self.parts.read(e, missing, &info.a, &self.words)?;
         let parts: HashSet<String> =
             parts.iter().flatten().flat_map(|n| town_words(n, &self.words)).collect();
+        let around: HashSet<String> = around.iter().flat_map(|n| text::words(n)).collect();
         let own = || self.parts.own(&info.a).chain([name, &parts]);
-        let levels: Vec<Level> = self.words[reading].iter().map(|w| self.level(w, own)).collect();
-        self.there = whole && levels.iter().all(|l| *l == Level::Word);
+        let in_town = |w: &String| self.level(w, own) == Level::Word;
+        let there = whole && self.words[reading].iter().all(in_town);
+        let or_around = |w: &String| self.level(w, || own().chain([&around]));
+        let levels: Vec<Level> = self.words[reading].iter().map(or_around).collect();
+        self.there = there;
         let postcode = postcode.or_else(|| info.pc.clone());
         let names = today(&info.n);
         let (name, besides) = (word_set(names.values()), self.besides(&names, reading));

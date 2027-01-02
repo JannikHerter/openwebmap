@@ -1,0 +1,12 @@
+{
+  "region": "DE",
+  "from": "2026-11-20T17:40:00Z",
+  "feeder": "20261120_18:52_de_3485890759",
+  "connection": "20261120_12:00_de_3486155551",
+  "fallback": "20261120_15:16_de_3486150387",
+  "updates": [
+    { "at": "2026-11-20T17:41:00Z", "late": 6, "cancelled": false },
+    { "at": "2026-11-20T17:42:00Z", "late": 6, "cancelled": true },
+    { "at": "2026-11-20T17:43:00Z", "late": 0, "cancelled": false }
+  ]
+}

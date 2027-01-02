@@ -19,8 +19,13 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +33,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -124,8 +132,21 @@ fun TrafficPanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                         s.matchedCount.takeIf { it > 0 }?.let { stringResource(R.string.matched, count.format(it)) },
                     )
                     Text(parts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                    // texts of the service: plain text
-                    s.lastError?.let { Text(stringResource(R.string.sourceError, it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    s.lastError?.let { error ->
+                        var open by rememberSaveable { mutableStateOf(false) }
+                        TextButton(
+                            onClick = { open = !open },
+                            modifier = Modifier.semantics {
+                                if (open) collapse { open = false; true } else expand { open = true; true }
+                            },
+                        ) {
+                            Text(stringResource(R.string.sourceUpdateFailed), color = MaterialTheme.colorScheme.error)
+                            OwmIcon(if (open) R.drawable.ic_arrow_up else R.drawable.ic_chevron_down, null, Modifier.padding(start = 4.dp), size = 18.dp)
+                        }
+                        if (open) {
+                            Text(stringResource(R.string.sourceError, error), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     Row {
                         val homepage = s.homepage
                         Text(

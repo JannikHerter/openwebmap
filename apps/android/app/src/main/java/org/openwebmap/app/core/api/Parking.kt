@@ -32,6 +32,8 @@ data class ParkingSite(
     val source: String = "rdw",
     /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
     val publisher: String? = null,
+    /** Ordinary spaces reserved for this network's riders. */
+    val standardSpacesFor: String? = null,
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }
@@ -91,7 +93,10 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
     }
 
     /** The car parks with live counts in a box; none when the service has no answer. */
-    suspend fun inBox(box: BBox, cachedOnly: Boolean = false): List<ParkingSite> {
+    suspend fun inBox(box: BBox, cachedOnly: Boolean = false): List<ParkingSite> = inBoxOrNull(box, cachedOnly).orEmpty()
+
+    /** On the card a failed check (null) keeps the last count. An empty answer withdraws it. */
+    suspend fun inBoxOrNull(box: BBox, cachedOnly: Boolean = false): List<ParkingSite>? {
         // the list's area answers the availability of its car parks and a card opened from it
         val boxes = box.feedBoxes()
         val stored = cachedOnly || boxes.size > 1
@@ -103,8 +108,8 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
         }
         if (hit != null) return hit.sites.filter { box.contains(it.at) }
         val replies = http.feedReplies<ParkingResponse>("/api/places/v1/parking", boxes, cache.server,
-            parameter = if (stored) "cachedBbox" else "bbox")
-        if (replies.isEmpty() || cache !== areas.current()) return emptyList()
+            parameter = if (stored) "cachedBbox" else "bbox", extra = listOf("riders" to "1"))
+        if (replies.isEmpty() || cache !== areas.current()) return null
         val sites = replies.singleOrNull()?.sites ?: replies.flatMap { it.sites }.distinctBy { it.id }
         if (replies.size == boxes.size) synchronized(recent) {
             recent.add(0, Recent(box, now, sites, stored))
@@ -153,12 +158,12 @@ fun assignSites(parks: List<ParkSpot>, sites: List<ParkingSite>): Map<String, Pa
     val pairs = ArrayList<Pair>()
     for (park in parks) {
         for (site in sites) {
-            val d = distanceM(site.at, park.at)
             if (park.id == site.id && site.source == "city") {
                 pairs += Pair(park.id, site, -2000.0)
                 continue
             }
             if ((park.id.startsWith("vdl:") || park.id.startsWith("city:")) && park.id != site.id) continue
+            val d = distanceM(site.at, park.at)
             if (site.source == "vdl" || site.source == "city") {
                 if (!matchesParkingSite(park.name, site, d)) continue
             } else if (d > 120) continue

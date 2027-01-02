@@ -9,6 +9,7 @@
       "legs": [
         {
           "mode": "WALK",
+          "stepsUnchecked": true,
           "from": {
             "name": "START",
             "lat": 50.943,

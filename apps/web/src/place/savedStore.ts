@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { readStored, useStored, writeStored } from "../lib/storage.ts";
-import { withUndone } from "./lists.ts";
+import { listNames, withUndone } from "./lists.ts";
 import type { SavedPlace } from "./saved.ts";
 
 /*
@@ -13,6 +13,44 @@ import type { SavedPlace } from "./saved.ts";
 const NONE: SavedPlace[] = [];
 
 export const readSaved = (): SavedPlace[] => readStored("saved", NONE);
+
+const HIDDEN = "hidden-lists";
+const NO_HIDDEN: string[] = [];
+
+/**
+ * The lists that are switched off on the map, by name ("": the places on no list), kept on this
+ * device. Not a part of the places: another device, or whoever gets a list, sees it.
+ */
+export function useHiddenLists(): [string[], typeof setListHidden] {
+  const [hidden] = useStored(HIDDEN, NO_HIDDEN);
+  return [hidden, setListHidden];
+}
+
+function setListHidden(list: string, hide: boolean) {
+  const others = readStored(HIDDEN, NO_HIDDEN).filter((l) => l !== list);
+  writeStored(HIDDEN, hide ? [...others, list] : others);
+}
+
+/**
+ * A renamed list stays as it was, on or off. One that became part of another is as that one is
+ * (Undo remembers its own switch).
+ */
+export function renameHidden(from: string, to: string, merged: boolean) {
+  if (merged || from === to) return;
+  setListHidden(to, readStored(HIDDEN, NO_HIDDEN).includes(from));
+  setListHidden(from, false);
+}
+
+/** Forget missing lists now, keeping their switches only for Undo. */
+export function tidyHidden(): string[] {
+  const hidden = readStored(HIDDEN, NO_HIDDEN);
+  if (!hidden.length) return [];
+  const names = new Set(["", ...listNames(readSaved())]);
+  const kept = hidden.filter((l) => names.has(l));
+  if (kept.length === hidden.length) return [];
+  writeStored(HIDDEN, kept);
+  return hidden.filter((l) => !names.has(l));
+}
 
 /** What `SavedNotice` says: no room, not stored, or that this browser may delete the places. */
 export type SavedNoticeKind = "full" | "failed" | "expires";
@@ -68,9 +106,16 @@ export function changeWithUndo(text: string, change: (saved: SavedPlace[]) => Sa
   if (!changeSaved(change)) return;
   const after = readSaved();
   if (after === before) return;
+  const removed = tidyHidden();
   const undo = () => {
     closeSavedNotice();
-    changeSaved((now) => withUndone(now, before, after));
+    const now = readSaved();
+    if (!changeSaved((saved) => withUndone(saved, before, after)) || !removed.length) return;
+    // A name already reused in the meantime keeps its new switch.
+    const existing = new Set(listNames(now));
+    const restored = new Set(listNames(readSaved()));
+    const hide = removed.filter((name) => !existing.has(name) && restored.has(name));
+    if (hide.length) writeStored(HIDDEN, [...readStored(HIDDEN, NO_HIDDEN), ...hide]);
   };
   setNotice({ text, undo });
 }

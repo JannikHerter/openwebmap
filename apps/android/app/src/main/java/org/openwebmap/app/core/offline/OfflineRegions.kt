@@ -214,11 +214,14 @@ fun regionAt(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regions
  * (the server's map would show nothing at all).
  */
 fun regionNear(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regionAt(regions, at) ?: regions.minByOrNull { r ->
-    val b = r.bounds ?: return@minByOrNull Double.MAX_VALUE
-    // how far outside the box, in degrees (a rough measure is enough to tell regions apart)
-    val dx = maxOf(b.west - at.lon, 0.0, at.lon - b.east)
-    val dy = maxOf(b.south - at.lat, 0.0, at.lat - b.north)
-    dx * dx + dy * dy
+    // A route's enclosing box can have large gaps. Measure to its nearest cell, in degrees.
+    var nearest = Double.MAX_VALUE
+    r.forEachCoverageBox { west, south, east, north ->
+        val dx = maxOf(west - at.lon, 0.0, at.lon - east)
+        val dy = maxOf(south - at.lat, 0.0, at.lat - north)
+        nearest = minOf(nearest, dx * dx + dy * dy)
+    }
+    nearest
 }
 
 /**

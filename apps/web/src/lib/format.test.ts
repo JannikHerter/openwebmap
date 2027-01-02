@@ -3,13 +3,14 @@ import {
   formatAgo,
   formatDateTime,
   formatDateTimeAt,
-  formatSpan,
   formatTimeAt,
+  formatWeekday,
   isElsewhere,
   kilometres,
   miles,
   sameDay,
 } from "./format.ts";
+import { formatSpan } from "./formatSpan.ts";
 
 const { formatDistance, formatManeuverDistance } = kilometres;
 
@@ -57,8 +58,10 @@ describe("times elsewhere", () => {
 
   it("follow the device into another zone", () => {
     vi.stubEnv("TZ", "Europe/Berlin");
+    expect(formatWeekday(at)).toBe("Tue");
     expect(h24(formatTimeAt(at, "Europe/Helsinki"))).toBe("00:30 local time");
     vi.stubEnv("TZ", "Europe/Helsinki");
+    expect(formatWeekday(at)).toBe("Wed");
     expect(h24(formatTimeAt(at, "Europe/Helsinki"))).toBe("00:30");
     expect(h24(formatTimeAt(at, "Europe/Berlin"))).toBe("23:30 local time");
   });
@@ -69,6 +72,10 @@ describe("times elsewhere", () => {
     expect(h24(formatSpan([at - 3_600_000, berlin], [at, berlin]))).toBe("22:30 – 23:30");
     expect(h24(formatSpan([at - 3_600_000, berlin], [at, lisbon], "–"))).toBe(
       "22:30–22:30 local time",
+    );
+    // Helsinki has crossed midnight even though both instants are Tuesday in Berlin.
+    expect(h24(formatSpan([at - 3_600_000, berlin], [at, helsinki]))).toMatch(
+      /Tue.*22:30 – Wed.*00:30 local time/,
     );
     expect(sameDay([at, berlin], [at, lisbon])).toBe(true);
     expect(sameDay([at, berlin], [at, helsinki])).toBe(false);

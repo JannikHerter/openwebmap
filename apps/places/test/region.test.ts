@@ -50,6 +50,17 @@ describe("the region from the tiles' region.json", () => {
     expect(Object.values(region())).toEqual(more.bounds);
   });
 
+  it("has the islands without the sea and the countries between them and the rest", () => {
+    const at = (lat: number, lon: number) => validateNote({ lat, lon, text: baku.text });
+    expect(at(28.47, -16.25)).toMatchObject({ lat: 28.47 }); // Santa Cruz de Tenerife
+    expect(at(33.59, -7.62)).toBe("outside the region"); // Casablanca
+    const file = join(dir, "region.json");
+    // (a server's data from before the islands)
+    writeFileSync(file, JSON.stringify({ ...BUILT_IN_REGION, islands: undefined }));
+    watchRegion(file, () => {});
+    expect(at(28.47, -16.25)).toBe("outside the region");
+  });
+
   it("loads the reviews of a region that has grown, and says so only then", async () => {
     const boxes: (string | null)[] = [];
     const mirror = new ReviewMirror("test", async (url) => {

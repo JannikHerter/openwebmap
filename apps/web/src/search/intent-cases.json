@@ -191,6 +191,27 @@
     "intent": { "categories": ["restaurant"], "filters": ["outdoor"] }
   },
   {
+    "q": "restaurant en café in Utrecht",
+    "lang": "nl",
+    "intent": { "categories": ["restaurant", "cafe"], "location": "Utrecht" },
+    "search": "restaurant café"
+  },
+  {
+    "q": "bioscoop en theater",
+    "lang": "nl",
+    "intent": { "categories": ["amenity=cinema", "amenity=theatre"] }
+  },
+  {
+    "q": "bioscoop of theater",
+    "lang": "nl",
+    "intent": { "categories": ["amenity=cinema", "amenity=theatre"] }
+  },
+  {
+    "q": "bakkerij bij Hotel en Restaurant",
+    "lang": "nl",
+    "intent": { "categories": ["bakery"], "location": "Hotel en Restaurant" }
+  },
+  {
     "q": "vegetarisch restaurant in Amsterdam",
     "intent": { "categories": ["restaurant"], "filters": ["vegetarian"], "location": "Amsterdam" }
   },
@@ -266,6 +287,11 @@
   { "q": "Lidl jetzt geöffnet", "intent": null, "search": "Lidl" },
   { "q": "Open Air Kino", "intent": null, "search": "Open Air Kino" },
   { "q": "Bank of Scotland", "intent": null, "search": "Bank of Scotland" },
+  { "q": "School of Theater", "intent": null },
+  { "q": "Hôtel en station", "lang": "fr", "intent": null },
+  { "q": "Museum of Chocolate", "lang": "nl", "intent": null, "search": "Museum of Chocolate" },
+  { "q": "Museum of Cinema", "lang": "nl", "intent": null, "search": "Museum of Cinema" },
+  { "q": "Café en Seine", "lang": "nl", "intent": null, "search": "Café en Seine" },
   { "q": "Bar Centrale", "intent": null, "search": "Bar Centrale" },
   { "q": "emergency", "intent": null, "search": "emergency" },
   {
@@ -344,6 +370,16 @@
     "intent": { "categories": ["charging"], "location": "zwembad" }
   },
   { "q": "Kino oder Theater", "intent": { "categories": ["amenity=cinema", "amenity=theatre"] } },
+  {
+    "q": "cinema or theatre near Hyde Park open now",
+    "intent": {
+      "categories": ["amenity=cinema", "amenity=theatre"],
+      "location": "Hyde Park",
+      "filters": ["open"]
+    },
+    "search": "cinema theatre"
+  },
+  { "q": "Cinema Cafe near Hyde Park", "intent": null, "search": "Cinema Cafe near Hyde Park" },
   {
     "q": "vegan ice cream",
     "intent": { "categories": ["amenity=ice_cream"], "filters": ["vegan"] }

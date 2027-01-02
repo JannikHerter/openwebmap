@@ -58,6 +58,7 @@ on:
       - .github/workflows/region-data.yml
       - apps/geocoder/addresses/**
       - infra/datatools/**
+      - scripts/ci/download-artifact.sh
       - scripts/ci/measure.sh
       - scripts/data/*.ts
       - "!scripts/data/*.test.ts"
@@ -78,6 +79,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # (download-artifact.sh)
 
 defaults:
   run:
@@ -153,29 +155,59 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # ---- the map layers ----
+  # ---- the OSM extracts ----
 
-  # what the layers need of each country's extract (a tenth of it), a group of countries a job
+  # The only jobs that download from Geofabrik, a group of countries each. The extracts go to
+  # "region-osm" as they are (extracts-raw-…), and what the layers need of them (a tenth) to
+  # "layer-data" (extracts-…). A job that runs again goes on with what it had.
   extracts:
     needs: plan
-    if: contains(fromJSON(needs.plan.outputs.parts), 'layers') || contains(fromJSON(needs.plan.outputs.parts), 'search')
     runs-on: ubuntu-26.04-arm # (as "plan")
-    timeout-minutes: 120
+    timeout-minutes: 270
     strategy:
       fail-fast: false
-      max-parallel: 2 # (with "registers" and "region-osm", "graph" or "routing" at most 4 of the account's 20 runners: CI needs them too)
+      max-parallel: 3 # (connections to Geofabrik. With "registers" 4 of the account's 20 runners, as later: CI needs them too)
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - env:
+      # What earlier tries got before they failed. A restore that fails costs a download, no more: every
+      # file is checked against its MD5. (Only for "Re-run failed jobs": with "Re-run all jobs" GitHub
+      # deletes all artifacts first, and the run begins from zero, with a new day.)
+      - if: github.run_attempt > 1
+        continue-on-error: true
+        timeout-minutes: 15
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: extracts-cut-${{ matrix.group.id }}-*
+          path: kept
+      - if: github.run_attempt > 1
+        run: |
+          # The largest of each country comes last, so that it stays. All as cut files: download.sh
+          # looks whether one is complete.
+          mkdir -p data/osm kept
+          find kept -name '*-latest.osm.pbf*' -printf '%s %p\n' | sort -n |
+            while read -r _ f; do n=${f##*/}; mv "$f" "data/osm/${n%.part}.part"; done
+          ls -la data/osm
+      # Shorter than the job's: a step out of time fails the job, and region-update.sh starts it again.
+      # One that is out of time itself counts as cancelled, which it doesn't.
+      - timeout-minutes: 240
+        env:
           EXTRACTS: ${{ matrix.group.extracts }}
           OSM_DATE: ${{ needs.plan.outputs.osm_date }}
+          LAYERS_KEEP_EXTRACTS: 1
         run: |
           read -ra extracts <<<"$EXTRACTS"
           scripts/ci/measure.sh "filter $EXTRACTS" scripts/data/download.sh layers "${extracts[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extracts-raw-${{ matrix.group.id }}
+          path: data/osm/*-latest.osm.pbf
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extracts-${{ matrix.group.id }}
@@ -183,20 +215,32 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 3
+      # What a failed try got so far, the cut file too, under a name of its own: "region-osm" must
+      # never take it for the whole group.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: extracts-cut-${{ matrix.group.id }}-${{ github.run_attempt }}
+          path: data/osm/*-latest.osm.pbf*
+          compression-level: 0
+          retention-days: 3
+
+  # ---- the map layers ----
 
   layer-data:
-    needs: extracts
+    needs: [plan, extracts]
+    if: contains(fromJSON(needs.plan.outputs.parts), 'layers') || contains(fromJSON(needs.plan.outputs.parts), 'search')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: extracts-*
-          path: data/layers/parts
-          merge-multiple: true
+      # Every download has a limit of its own, shorter than its job's: a step out of time fails the
+      # job, and region-update.sh starts it again. A job that is out of time itself counts as cancelled, which it doesn't.
+      - timeout-minutes: 45
+        env: &token { GH_TOKEN: "${{ github.token }}" }
+        run: scripts/ci/download-artifact.sh 'extracts-[0-9]*' data/layers/parts
       - run: scripts/ci/measure.sh "merge the countries" scripts/data/download.sh layers-merge
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -226,10 +270,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: layer-data
-          path: data
+      - timeout-minutes: 60
+        env: *token
+        run: scripts/ci/download-artifact.sh layer-data data
       - name: Build
         env:
           LAYER: ${{ matrix.layer }}
@@ -284,15 +327,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: layer-[!d]*
-          path: data
-          merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: shield-builder
-          path: data/tools
+      - timeout-minutes: 45
+        env: *token
+        # (each by its name: nothing after this notices that one is missing)
+        run: |
+          for layer in places routes transit boundaries small; do
+            scripts/ci/download-artifact.sh "layer-$layer" data
+          done
+          scripts/ci/download-artifact.sh shield-builder data/tools
       - run: |
           scripts/ci/measure.sh "join the layers" scripts/data/build-overlays.sh join
           scripts/ci/measure.sh "pack layers" scripts/data/region-release.py pack layers data part \
@@ -308,14 +350,12 @@ jobs:
 
   # ---- the routing graph ----
 
-  # all countries' extracts in one file, downloaded where Geofabrik takes connections
+  # all countries' extracts in one file
   region-osm:
-    needs: plan
+    needs: [plan, extracts]
     if: contains(fromJSON(needs.plan.outputs.parts), 'routing')
-    runs-on: ubuntu-26.04-arm # (as "plan")
-    timeout-minutes: 240
-    env:
-      LAYERS_READY: 0
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -331,10 +371,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - env:
-          OSM_DATE: ${{ needs.plan.outputs.osm_date }}
-        run: |
-          scripts/ci/measure.sh "routing: OSM extracts" scripts/data/download.sh osm
+      - timeout-minutes: 90
+        env: *token
+        run: scripts/ci/download-artifact.sh 'extracts-raw-*' data/osm
+      # (it checks that every country is there, and all of one day)
+      - run: |
+          scripts/ci/measure.sh "routing: merge the extracts" scripts/data/download.sh merge
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: region-osm
@@ -359,10 +401,9 @@ jobs:
         with:
           persist-credentials: false
       - *space
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: region-osm
-          path: data/valhalla
+      - timeout-minutes: 60
+        env: *token
+        run: scripts/ci/download-artifact.sh region-osm data/valhalla
       - env:
           SWAP: 0
           LOWER_BOUNDS: 0
@@ -391,10 +432,9 @@ jobs:
         with:
           persist-credentials: false
       - *space
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: graph
-          path: graph
+      - timeout-minutes: 60
+        env: *token
+        run: scripts/ci/download-artifact.sh graph graph
       - env:
           VALHALLA_BUILD_MEMORY: 14g
         run: |
@@ -415,7 +455,8 @@ jobs:
 
   # The address registers, while the layers are built. A publisher's portal sometimes doesn't answer
   # one runner but does answer another at the same time (docs/data-sources/addresses.md#a-portal-that-doesnt-answer):
-  # what is missing here, "registers-again" fetches on a runner of its own.
+  # what is missing here, "registers-again" fetches on a runner of its own. It also asks once more for
+  # a German state's register that Overture's older copy stands in for.
   registers:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.parts), 'search')
@@ -423,6 +464,7 @@ jobs:
     timeout-minutes: 120
     outputs:
       missing: ${{ steps.download.outputs.missing }}
+      copies: ${{ steps.download.outputs.copies }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -452,9 +494,9 @@ jobs:
 
   registers-again:
     needs: registers
-    if: needs.registers.outputs.missing != ''
+    if: needs.registers.outputs.missing != '' || needs.registers.outputs.copies != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -462,13 +504,32 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - timeout-minutes: 105 # (as above)
+      - if: needs.registers.outputs.missing != ''
+        timeout-minutes: 105 # (as above)
         env:
           MISSING: ${{ needs.registers.outputs.missing }}
         run: |
           read -ra missing <<<"$MISSING"
           echo "::notice::address registers fetched by a second runner: $MISSING"
           scripts/ci/measure.sh "address registers again" scripts/data/download-addresses.sh "${missing[@]}"
+      # Two tries for a state's own file. Without one the copy that "registers" made stays: no reason to
+      # fail, whatever goes wrong here.
+      - if: needs.registers.outputs.copies != ''
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          COPIES: ${{ needs.registers.outputs.copies }}
+          ADDRESSES_ROUNDS: 2
+          ADDRESSES_ALLOW_MISSING: 1
+        run: |
+          read -ra copies <<<"$COPIES"
+          echo "::notice::address registers asked for by a second runner, to replace Overture's copy: $COPIES"
+          scripts/ci/measure.sh "address registers for copies" scripts/data/download-addresses.sh "${copies[@]}"
+      # (never an empty artifact, as above; nor what a step out of time left half-written)
+      - run: |
+          mkdir -p data/addresses/jsonl
+          rm -f data/addresses/jsonl/*.part
+          ls data/addresses/jsonl | tee data/addresses/jsonl/registers-again.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: registers-again
@@ -479,13 +540,14 @@ jobs:
 
   search:
     needs: [plan, layer, registers, registers-again]
-    # Never without the registers: "registers-again" may only be skipped when nothing was missing. The
+    # Never without the registers: "registers-again" may only be skipped when there was nothing to ask for. The
     # results by name, because a job that ran out of time is "cancelled", which failure() doesn't see.
     if: >-
       ${{ !cancelled() && needs.layer.result == 'success'
       && contains(fromJSON(needs.plan.outputs.parts), 'search') && needs.registers.result == 'success'
       && (needs.registers-again.result == 'success'
-      || (needs.registers-again.result == 'skipped' && needs.registers.outputs.missing == '')) }}
+      || (needs.registers-again.result == 'skipped' && needs.registers.outputs.missing == ''
+      && needs.registers.outputs.copies == '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -496,20 +558,17 @@ jobs:
         with:
           node-version: 24
       - *space
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: layer-places
-          path: data
-      # (by name: a pattern that finds nothing isn't an error, and it finds an earlier attempt's too)
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: registers
-          path: data/addresses/jsonl
+      - timeout-minutes: 45
+        env: *token
+        run: scripts/ci/download-artifact.sh layer-places data
+      # (each by its name: a pattern would also find what an earlier attempt's registers-again left)
+      - timeout-minutes: 30
+        env: *token
+        run: scripts/ci/download-artifact.sh registers data/addresses/jsonl
       - if: needs.registers-again.result == 'success'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: registers-again
-          path: data/addresses/jsonl
+        timeout-minutes: 30
+        env: *token
+        run: scripts/ci/download-artifact.sh registers-again data/addresses/jsonl
       - env:
           GEOCODER_IMAGE: ${{ inputs.geocoder_image }}
           HEALTH: ${{ github.event_name == 'pull_request' && 'Luxembourg|lat=49.611&lon=6.13' || inputs.health }}
@@ -544,7 +603,7 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: write
-      actions: read # (gh run download)
+      actions: read # (download-artifact.sh)
     env:
       GH_TOKEN: ${{ github.token }}
       GENERATION: ${{ needs.plan.outputs.generation }}
@@ -555,6 +614,7 @@ jobs:
           persist-credentials: false
       # one part at a time: all of them together may not fit on this disk
       - name: Upload the parts
+        timeout-minutes: 110 # (as the downloads)
         run: |
           mkdir -p described
           state="$(gh release view "$GENERATION" --json isDraft --jq .isDraft 2>/dev/null || echo none)"
@@ -565,7 +625,7 @@ jobs:
           fi
           for part in $PARTS; do
             rm -rf part
-            gh run download "$GITHUB_RUN_ID" --name "part-$part" --dir part
+            scripts/ci/download-artifact.sh "part-$part" part
             cp "part/$part.json" described/
             (cd part && jq -r '.chunks[] | "\(.sha256)  \(.name)"' "$part.json" | sha256sum -c --quiet)
             # a job run again: the very same chunks stay
@@ -587,7 +647,7 @@ jobs:
           scripts/data/region-release.py seal described generation.json "${PARTS// /,}" \
             generation="$GENERATION" commit="$GITHUB_SHA" osm_date="$OSM_DATE" \
             run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            basemap_build="$BASEMAP_BUILD" countries="${COUNTRY_CODES[*]}" bbox="$TILES_BBOX" \
+            basemap_build="$BASEMAP_BUILD" countries="${COUNTRY_CODES[*]}" bbox="$TILES_BBOX" islands="$TILES_ISLANDS" \
             routing_inputs="${names[*]/%/-latest.osm.pbf}" geocoder_image="$GEOCODER_IMAGE"
           gh release upload "$GENERATION" generation.json --clobber
           gh release edit "$GENERATION" --draft=false --prerelease --latest=false

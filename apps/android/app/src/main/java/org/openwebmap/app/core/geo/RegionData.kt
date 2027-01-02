@@ -3,4 +3,5 @@ package org.openwebmap.app.core.geo
 
 val REGION_CODES = setOf("de", "nl", "be", "lu", "at", "ch", "li", "fr", "mc", "dk", "cz", "si", "ad", "al", "am", "ba", "bg", "cy", "ee", "es", "fi", "fo", "gb", "ge", "gg", "gi", "gr", "hr", "hu", "ie", "im", "is", "it", "je", "lt", "lv", "md", "me", "mk", "mt", "no", "pl", "pt", "ro", "rs", "se", "sk", "sm", "tr", "va", "xk")
 val REGION_BOUNDS = BBox(-24.6, 34.5, 46.8, 71.2)
+val REGION_ISLANDS: List<BBox> = listOf(BBox(-18.2, 27.6, -13.3, 29.5), BBox(10.4, 74.3, 33.6, 80.9), BBox(-31.3, 36.9, -24.7, 39.8), BBox(-17.3, 30.0, -15.8, 33.2))
 internal const val ROAD_ROUTE_LIMIT_M = 5000000.0

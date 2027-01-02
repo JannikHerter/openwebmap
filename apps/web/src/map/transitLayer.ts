@@ -2,7 +2,7 @@ import type { ExpressionSpecification, FilterSpecification, LayerSpecification }
 import { POI_LAYERS } from "./basemap/pois.ts";
 
 /**
- * The "Public transport" map layer: train, S-Bahn, U-Bahn, tram and bus lines from OSM route
+ * The "Public transport" map layer: train, S-Bahn, U-Bahn, tram, bus and ferry lines from OSM route
  * relations, bundled per stretch of track (scripts/data/build-transit-lines.sh,
  * docs/data-sources/map-layers.md#public-transport).
  *
@@ -15,7 +15,7 @@ export const TRANSIT_SOURCE = "owm-pt";
 /** The badge behind a line's ref, tinted per line (an SDF image made by MapView). */
 export const TRANSIT_BADGE = "owm-pt-badge";
 /** Layers a click on the map lands on (for the popup and to skip the POI lookup). */
-export const TRANSIT_CLICK_LAYERS = ["owm-pt-urban", "owm-pt-rail", "owm-pt-bus"];
+export const TRANSIT_CLICK_LAYERS = ["owm-pt-urban", "owm-pt-rail", "owm-pt-bus", "owm-pt-ferry"];
 
 /** "S11" and "S11: Düsseldorf – Bergisch Gladbach" → the name; "4" and "Lijn 4" → both. */
 export function lineName(ref = "", name = ""): string | undefined {

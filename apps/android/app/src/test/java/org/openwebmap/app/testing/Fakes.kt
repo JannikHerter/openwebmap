@@ -155,7 +155,7 @@ private val MEASURES = mapOf(
     "bridgeOpen" to "Bridge open for shipping",
 )
 
-/** The words of res/values/strings.xml (English). */
+/** Stand-ins for English speech. The resource strings themselves are tested on Android. */
 open class EnglishStrings(override val distanceUnits: DistanceUnits = DistanceUnits.KILOMETRES) : AppStrings {
     override val language = "en"
     override val locale = "en-US"
@@ -165,10 +165,15 @@ open class EnglishStrings(override val distanceUnits: DistanceUnits = DistanceUn
     override val hourAbbr = "h"
     override val rerouting = "Recalculating…"
     override val routeFromHere = "Route from your location…"
+    override val toRoute = "Make your way to the route on the map."
+    override val routeEnd = "End of route"
+    override fun routeEndsShort(distance: String) = "The route ends $distance from the destination."
     override val arrived = "You have arrived"
     override val closedAheadSpoken = "The road ahead is closed. Taking another route."
-    override val routeTimeRestricted = "Part of this route is closed to cars at this time."
-    override val routePassesClosure = "There is no way round a road closure: this route passes it."
+    override val closureAheadSpoken = "Closure ahead. Taking another route."
+    override val backToOldRoute = "Back to the old route"
+    override val routeTimeRestricted = "routeTimeRestricted"
+    override val routePassesClosure = "routePassesClosure"
     override val measureRamp = "ramp"
 
     override fun arriveAtStop(n: Int) = "Arrive at stop $n"
@@ -176,14 +181,16 @@ open class EnglishStrings(override val distanceUnits: DistanceUnits = DistanceUn
     override fun spokenDistance(distance: DistanceReading): String {
         val unit = when (distance.unit) {
             DistanceUnit.METRE -> "metres"
-            DistanceUnit.KILOMETRE -> "kilometres"
+            DistanceUnit.KILOMETRE -> if (distance.value == 1.0) "kilometre" else "kilometres"
             DistanceUnit.FOOT -> "feet"
-            DistanceUnit.MILE -> "miles"
+            DistanceUnit.MILE -> if (distance.value == 1.0) "mile" else "miles"
         }
         return "${distance.number(java.util.Locale.ENGLISH)} $unit"
     }
     override fun stopReached(name: String) = "Stop reached: $name"
     override fun trafficAhead(what: String, distance: String) = "Traffic report ahead in $distance: $what."
+    override fun roadClosedAhead(distance: String) = "In $distance the road is closed."
+    override fun roadClosedAheadOn(road: String, distance: String) = "In $distance the road is closed: $road."
     override fun fasterRouteSpoken(minutes: Int) = "Traffic ahead. Taking a route that is $minutes minutes faster."
     override fun landmarkSpoken(name: String) = "Near $name."
     override fun nearStreet(street: String) = "near $street"

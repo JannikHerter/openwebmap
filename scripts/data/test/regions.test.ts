@@ -1,8 +1,19 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  countriesFile,
+  offlineCountries,
+} from "../../../apps/android/scripts/offline-countries.ts";
 import { parseRegion } from "../../../packages/shared/src/served-region.ts";
-import { type Box, countryTable, handMade, offlineRegions } from "../offline-areas.ts";
+import {
+  type Box,
+  countryTable,
+  coveredByHand,
+  handMade,
+  offlineRegions,
+} from "../offline-areas.ts";
 
 const REGIONS = join(import.meta.dirname, "../regions.sh");
 /** What the scripts get from regions.sh, for another set of countries than ours. */
@@ -13,7 +24,7 @@ function region(countries?: string) {
       "-euc",
       `source "$1"; printf '%s\\n' "\${COUNTRY_CODES[*]}" "\${COUNTRY_RELATIONS[*]}" \\
        "\${GEOFABRIK_EXTRACTS[*]}" "\${PHOTON_COUNTRIES[*]}" "\${OVERTURE_COUNTRIES[*]}" \\
-       "$TILES_BBOX" "$ROAD_ROUTE_LIMIT_M"`,
+       "$TILES_BBOX" "$ROAD_ROUTE_LIMIT_M" "$TILES_ISLANDS"`,
       "bash",
       REGIONS,
     ],
@@ -22,8 +33,8 @@ function region(countries?: string) {
       env: { ...process.env, OWM_COUNTRIES: countries ?? "" },
     },
   );
-  const [codes, relations, extracts, dumps, overture, box, limit] = text.trim().split("\n");
-  return { codes, relations, extracts, dumps, overture, box, limit: Number(limit) };
+  const [codes, relations, extracts, dumps, overture, box, limit, islands] = text.split("\n");
+  return { codes, relations, extracts, dumps, overture, box, limit: Number(limit), islands };
 }
 
 const FIRST_SEVEN = "de nl be lu at ch li";
@@ -42,6 +53,7 @@ describe("regions.sh", () => {
       overture: "DE NL BE LU AT CH LI",
       box: "2.5,45.8,17.2,55.1",
       limit: 5_000_000,
+      islands: "",
     });
   });
 
@@ -105,8 +117,51 @@ describe("regions.sh", () => {
       (l) => l?.split(" ") ?? [],
     );
     for (const list of lists) expect(new Set(list).size).toBe(list.length);
-    expect(lists.map((l) => l.length)).toEqual([53, 53, 49, 42]);
+    expect(lists.map((l) => l.length)).toEqual([53, 53, 50, 42]);
     expect(all.box).toBe("-24.6,34.5,46.8,71.2");
+  });
+
+  it("gives islands far from the rest their own boxes and extracts, all with every zoom", () => {
+    const CANARIES = "-18.2,27.6,-13.3,29.5";
+    const spain = region("es pt");
+    // the box stays the mainland's: one around everything would be half ocean
+    expect(spain.box).toBe("-9.6,35.2,4.4,43.9");
+    expect(spain.islands).toBe(`${CANARIES};-31.3,36.9,-24.7,39.8;-17.3,30.0,-15.8,33.2`);
+    expect(spain.extracts).toBe("europe/spain africa/canary-islands europe/portugal");
+    const run = (print: string, env: Record<string, string>) =>
+      execFileSync("bash", ["-euc", `source "$1"; ${print}`, "bash", REGIONS], {
+        encoding: "utf8",
+        env: { ...process.env, ...env },
+      }).trim();
+    expect(run('echo "$COARSE_OUTSIDE"', { OWM_COUNTRIES: "es tr" })).toBe(
+      `10:-9.4,35.2,4.4,43.9;25.1,35.3,45.4,42.7;${CANARIES}`,
+    );
+    // another box than the countries' own is wanted alone
+    expect(run('echo "$TILES_BOXES"', { OWM_COUNTRIES: "es", REGION_BBOX: "1,2,3,4" })).toBe(
+      "1,2,3,4",
+    );
+    // a published build has the islands it was made with, or none
+    const boxes = 'echo "$TILES_BOXES|$COARSE_OUTSIDE"';
+    const own = "-9.4,35.2,44.9,43.9";
+    const whole = "10:-9.4,35.2,4.4,43.9;25.1,35.3,45.4,42.7";
+    for (const REGION_BBOX of ["", own]) {
+      const env = { OWM_COUNTRIES: "es tr", REGION_BBOX };
+      expect(run(boxes, { ...env, REGION_ISLANDS: "" })).toBe(`${own}|${whole}`);
+      expect(run(boxes, { ...env, REGION_ISLANDS: "1,2,3,4" })).toBe(
+        `${own};1,2,3,4|${whole};1,2,3,4`,
+      );
+    }
+    // and only the offline regions that are on its map
+    const offline = (env: Record<string, string>) =>
+      run('offline_regions "$(dirname "$1")/offline-regions.tsv" | cut -f1', env).split("\n");
+    const today = offline({ OWM_COUNTRIES: "es" });
+    const mainland = offline({ OWM_COUNTRIES: "es", REGION_ISLANDS: "" });
+    expect(mainland).toEqual(today.filter((id) => id !== "canarias"));
+    expect(mainland).toHaveLength(today.length - 1);
+    // one box goes to pmtiles as it is, several as an outline
+    expect(run("tiles_area", { OWM_COUNTRIES: "de", DATA: "/nowhere" })).toBe(
+      "--bbox=5.8,47.2,15.1,55.1",
+    );
   });
 
   it("writes the file the apps read, which the apps take as it is", () => {
@@ -117,11 +172,12 @@ describe("regions.sh", () => {
         { encoding: "utf8", env: { ...process.env, OWM_COUNTRIES: countries } },
       );
       const json: unknown = JSON.parse(text);
-      const { codes, box, limit } = region(countries);
+      const { codes, box, limit, islands } = region(countries);
       expect(json).toMatchObject({ format: 1, version: "20261208" });
       expect(parseRegion(json)).toEqual({
         countries: codes?.split(" "),
         bounds: box?.split(",").map(Number),
+        islands: islands ? islands.split(";").map((b) => b.split(",").map(Number)) : [],
         roadLimitM: limit,
       });
     }
@@ -151,7 +207,7 @@ describe("regions.sh", () => {
       }).trim();
     // today's countries: the box of the 48 before Türkiye stays whole
     expect(coarse("")).toBe(
-      "10:-24.6,34.5,34.7,71.2;42.9,38.3,47.2,41.9;39.4,40.5,47.3,44.1;25.1,35.3,45.4,42.7",
+      `10:-24.6,34.5,34.7,71.2;42.9,38.3,47.2,41.9;39.4,40.5,47.3,44.1;25.1,35.3,45.4,42.7;${region().islands}`,
     );
     // without it, alone, and with others around it
     for (const set of [FIRST_SEVEN, "tr", "tr ge am"]) expect(coarse(set), set).toBe("");
@@ -189,9 +245,10 @@ describe("regions.sh", () => {
     expect(table.map((c) => c.code)).toEqual(table.map((c) => c.code).toSorted());
     // (Geofabrik's ids have no folder: offline-areas.ts looks for them in its index)
     for (const { extract } of table) expect(extract).toMatch(/^[a-z-]+$/);
-    for (const { code, box } of table) {
+    for (const { code, box, islands } of table) {
       const [w, s, e, n] = box;
       expect([code, w < e && s < n && holds([-25, 34, 47, 72], box)]).toEqual([code, true]);
+      for (const [w, s, e, n] of islands) expect([code, w < e && s < n]).toEqual([code, true]);
     }
   });
 });
@@ -199,13 +256,28 @@ describe("regions.sh", () => {
 describe("offline-regions.tsv", () => {
   const rows = offlineRegions();
 
+  it("keeps the Android country downloads in sync with the region table", () => {
+    expect(readFileSync(countriesFile, "utf8")).toBe(offlineCountries());
+  });
+
   it("offers every country, a small one whole", () => {
-    for (const { code, box } of table) {
+    for (const { code, box, islands } of table) {
       const own = rows.filter((r) => r.countries.includes(code));
       expect([code, own.length > 0]).toEqual([code, true]);
       const whole = own.find((r) => r.whole?.includes(code));
       if (whole) expect([code, holds(whole.box, box)]).toEqual([code, true]);
+      // islands far from the rest are a download of their own
+      for (const island of islands)
+        expect([code, own.some((r) => holds(r.box, island))]).toEqual([code, true]);
     }
+  });
+
+  it("a hand-made row for its islands leaves the country's other rows to be generated", () => {
+    const covered = coveredByHand(table, handMade());
+    for (const { code, islands } of table)
+      if (islands.length) expect([code, covered.has(code)]).toEqual([code, false]);
+    for (const code of ["de", "nl", "li", "ie"])
+      expect([code, covered.has(code)]).toEqual([code, true]);
   });
 
   it("has valid ids, once each, and boxes on the 0.1° grid", () => {

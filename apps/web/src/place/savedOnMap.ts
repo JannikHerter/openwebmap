@@ -1,6 +1,5 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { readStored, useStored, writeStored } from "../lib/storage.ts";
-import { listNames, listsOf, splitEmoji } from "./lists.ts";
+import { listsOf, splitEmoji } from "./lists.ts";
 import type { SavedPlace } from "./saved.ts";
 import { readSaved } from "./savedStore.ts";
 
@@ -16,42 +15,6 @@ export const SAVED_NAMES_LAYER = "owm-saved-names";
 
 /** From this zoom on (a town with its surroundings): farther out they would only cover the map. */
 export const SAVED_MIN_ZOOM = 10;
-
-const HIDDEN = "hidden-lists";
-const NONE: string[] = [];
-
-/**
- * The lists that are switched off on the map, by name ("": the places on no list), kept on this
- * device. Not a part of the places: another device, or whoever gets a list, sees it.
- */
-export function useHiddenLists(): [string[], typeof setListHidden] {
-  const [hidden] = useStored(HIDDEN, NONE);
-  return [hidden, setListHidden];
-}
-
-export function setListHidden(list: string, hide: boolean) {
-  const others = readStored(HIDDEN, NONE).filter((l) => l !== list);
-  writeStored(HIDDEN, hide ? [...others, list] : others);
-}
-
-/**
- * A renamed list stays as it was, on or off. One that became part of another is as that one is
- * (and its own name is kept: "Undo" brings the list back).
- */
-export function renameHidden(from: string, to: string, merged: boolean) {
-  if (merged || from === to) return;
-  setListHidden(to, readStored(HIDDEN, NONE).includes(from));
-  setListHidden(from, false);
-}
-
-/** Forgets lists that are gone, so that a new one of an old name is shown. */
-export function tidyHidden() {
-  const hidden = readStored(HIDDEN, NONE);
-  if (!hidden.length) return;
-  const names = new Set(["", ...listNames(readSaved())]);
-  const kept = hidden.filter((l) => names.has(l));
-  if (kept.length < hidden.length) writeStored(HIDDEN, kept);
-}
 
 export interface ShownPlace {
   place: SavedPlace;

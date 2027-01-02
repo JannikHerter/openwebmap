@@ -10,7 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openwebmap.app.data.OfflineSearchDb
@@ -20,8 +20,8 @@ import kotlin.random.Random
 
 /**
  * The phone's search over a real region file: `fixtures/offline/tuebingen-mitte.search.sqlite`,
- * cut by `geocoder offline` from the Photon dumps of 2026-11-15 (Tübingen's old town, 1,503
- * places) with Wikipedia's texts (see fixtures/README.md).
+ * cut by `geocoder offline` from the Photon dumps of 2026-11-15 (Tübingen's old town)
+ * with Wikipedia's texts (see fixtures/README.md).
  */
 @RunWith(RobolectricTestRunner::class)
 class OfflineSearchTest {
@@ -29,6 +29,12 @@ class OfflineSearchTest {
     private val opened = ArrayList<OfflineSearchDb>()
 
     private fun open(file: File = fixture): OfflineSearch = OfflineSearch(RegionIndex(OfflineSearchDb(file).also { opened += it }))
+
+    private fun alteredBy(sql: String): File = File.createTempFile("broken", ".search.sqlite").apply {
+        deleteOnExit()
+        fixture.copyTo(this, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
+    }
 
     private val region by lazy { open() }
     private val geocoder by lazy { OfflineGeocoder { listOf(region) } }
@@ -139,8 +145,8 @@ class OfflineSearchTest {
         // search.rs `the_nearest_in_the_country`: doctors 3 to 75 km away, others called just "HNO"
         // near Berlin, villages in Slovakia and Czechia whose name begins so
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/country.search.sqlite"))) }
-        fun ids(q: String): List<String?> {
-            val query = listOf("q" to q, "lon" to "9.7", "lat" to "48.3", "zoom" to "16", "location_bias_scale" to "0.3", "limit" to "8")
+        fun ids(q: String, lon: String = "9.7", lat: String = "48.3"): List<String?> {
+            val query = listOf("q" to q, "lon" to lon, "lat" to lat, "zoom" to "16", "location_bias_scale" to "0.3", "limit" to "8")
             val answer = local.answer("/api", query)
             assertEquals(answer.body, 200, answer.status)
             return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
@@ -159,10 +165,20 @@ class OfflineSearchTest {
         assertTrue(saysKind("Kino"))
         assertFalse(saysKind("Kino Saulgau"))
         assertEquals("507", ids("biblioteka").first())
-        // unless a town is called so
-        assertEquals("504", ids("radnice").first())
+        // … and not a town abroad that is called so, only one in the map's own country
+        assertEquals("505", ids("radnice").first())
+        assertEquals("504", ids("radnice", "14.4", "50.1").first())
         // … or may still be being typed
         assertEquals("508", ids("berge").first())
+        // one of the kind before what is only called so
+        assertEquals("510", ids("airport").first())
+        assertEquals("513", ids("kirche").first())
+        // the castle around, not the best known one, nor the better known streets, nor the village called so
+        assertEquals("731", ids("burg", "9.47", "48.15").first())
+        // … from 200 km away both castles, the streets are as far
+        assertEquals(setOf("731", "732"), ids("burg", "9.47", "46.5").take(2).toSet())
+        // the nearer one of the kind, wherever the word is in its name
+        assertEquals(listOf("517", "516"), ids("krankenhaus", "9.47", "48.15").take(2))
     }
 
     @Test
@@ -228,6 +244,214 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a dash after the house number`() {
+        // search.rs `a_dash_after_the_house_number`: "13-ZW" is one number, "5-Köln" a number and a town
+        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/number-addition.search.sqlite"))) }
+        for ((q, houses) in listOf(
+            "Hoofdstraat 13-A, Haarlem" to listOf("12"),
+            "Hoofdstraat 13-ae, Haarlem" to listOf("14"),
+            "Hoofdstraat 13-OE2, Haarlem" to listOf("15"),
+            "Hoofdstraat 13-UE, Haarlem" to listOf("16"),
+            "Hoofdstraat 13AE, Haarlem" to listOf("17"),
+            "Hoofdstraat nr. 13-AE, Haarlem" to listOf("14"),
+            "Hauptstraße 5-Koeln" to listOf("31"),
+            "Hoofdstraat 13-ZW, Haarlem" to listOf("13"),
+            "Hoofdstraat 13 Haarlem" to listOf("11"),
+            "Hauptstraße 5-Köln" to listOf("31"),
+            "Haubtstraße 5-Köln" to listOf("31"),
+            "Haubtstraße 5-Köln 50667" to listOf("31"),
+            "Hauptstraße 5-Kolx" to listOf("31"),
+            // (Lille has a Rue Haute without any house number)
+            "Rue Haute 13-Parix" to listOf("51"),
+            "Rue Haute 13-Parix, France" to listOf("51"),
+            "Rue Haute 13-Parix, FR" to listOf("51"),
+            // France's "bis", which the map writes without the dash, and which counts as the number alone where there is none
+            "Rue Haute 13-bis Paris" to listOf("52"),
+            "Rue Haute 15-bis Paris" to listOf("53"),
+            // a number that isn't there: none of another town, nor the number alone of a street elsewhere
+            "Hauptstraße 9-Köln" to emptyList(),
+            "Rue Haute 13-Köln" to emptyList(),
+            "Hoofdstraat 15-HS, Haarlem" to emptyList(),
+            // (Haren's street has no numbers, Haaren's has this one)
+            "Hoofdstraat 13-ZW, Haren" to emptyList(),
+            "Haren Hoofdstraat 13-ZW" to emptyList(),
+            "Hoofdstraat 13-ZW, Haaren" to listOf("81"),
+            "Kerkstraat 13-ZW, Haren" to emptyList(),
+        )) {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+            assertEquals(q, houses, found.filter { it.s("type") == "house" }.map { it.s("osm_id") })
+        }
+        // the town's street that lacks the number is shown instead
+        for ((q, street) in mapOf("Hoofdstraat 13-ZW, Haren" to "70", "Haren Hoofdstraat 13-ZW" to "70", "Kerkstraat 13-ZW, Haren" to "90", "Hoofdstraat 13-ZW, Hare" to "70")) {
+            val answer = local.answer("/api", listOf("q" to q))
+            val found = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+            assertEquals(q, street, found.firstOrNull()?.s("osm_id"))
+        }
+    }
+
+    @Test
+    fun `a town before the province of its name`() {
+        // search.rs `a_town_before_the_province_of_its_name`
+        val region = open(File("src/test/resources/fixtures/offline/towns-and-areas.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun ids(q: String, vararg at: Pair<String, String>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q) + at)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        val views = listOf(
+            emptyArray(),
+            arrayOf("lat" to "43.77", "lon" to "11.25", "zoom" to "4"),
+            arrayOf("lat" to "43.77", "lon" to "11.25", "zoom" to "12"),
+            arrayOf("lat" to "43.47", "lon" to "10.68", "zoom" to "12", "location_bias_scale" to "0.3"),
+        )
+        for (at in views) {
+            assertEquals(listOf("2", "1"), ids("Pisa", *at))
+            assertEquals(listOf("5", "4"), ids("Konya", *at))
+            assertEquals(listOf("6", "7"), ids("Toscana", *at))
+            assertEquals(listOf("9"), ids("Trieste", *at))
+            assertEquals(listOf("10", "11"), ids("Molise", *at))
+            assertEquals(listOf("13", "12"), ids("Isernia", *at))
+            assertEquals(listOf("13", "12"), ids("Isernua", *at))
+            assertEquals(listOf("14"), ids("Malta", *at))
+        }
+        assertEquals(listOf("1"), ids("Pisa", "layer" to "county"))
+    }
+
+    @Test
+    fun `a village that the address does not have is typed`() {
+        // search.rs `addresses_with_a_village_the_address_does_not_have`: Steenhuffel is a village of Londerzeel
+        val region = open(File("src/test/resources/fixtures/offline/near-village.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun places(q: String, vararg at: Pair<String, String>, of: OfflineGeocoder = local): List<JsonObject> {
+            val answer = of.answer("/api", listOf("q" to q) + at)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+        }
+        for ((q, id) in listOf(
+            "Hendolfstraat 15 Steenhuffel" to "11",
+            "Hendolfstraat 15, Steenhuffel" to "11",
+            "15 Hendolfstraat Steenhuffel" to "11",
+            "Steenhuffel, Hendolfstraat 15" to "11",
+            "Hendolfstraat 15 Heilige Kruis" to "21",
+            "15 Hendolfstraat Heilige Kruis" to "21",
+            // the town that the address has, whose street lacks the number: not the next town's house
+            "Hendolfstraat 99 Londerzeel" to "10",
+            // a number that the house has in another form
+            "Hendolfstraat 61-63 Steenhuffel" to "13",
+            "Hendolfstraat 71-73 Steenhuffel" to "14",
+            // a number that looks like a postcode
+            "Hendolfstraat 1840 Steenhuffel" to "15",
+            "Steenhuffel, Hendolfstraat 1840" to "15",
+            "1840 Hendolfstraat, Steenhuffel" to "9",
+            "1840 Londerzeel" to "9",
+            "1840 Steenhuffel" to "9",
+            // the town's street without the second s, and with it in the next town
+            "Vooruitgangsstraat 21 Harelbeke" to "51",
+            // the next town's street is nearer than that of the village's own town
+            "Dorpsstraat 103 Zandvoorde" to "71",
+            "Statiestraat 88 Wakken" to "111",
+        )) {
+            assertEquals(q, id, places(q).firstOrNull()?.s("osm_id"))
+        }
+        // whatever the map shows
+        assertEquals("11", places("Hendolfstraat 15 Steenhuffel", "lat" to "51.0", "lon" to "5.3", "zoom" to "14").first().s("osm_id"))
+        // a search of some layers doesn't see the town's street, which has every word and lacks the number
+        assertTrue(places("Hendolfstraat 99 Londerzeel", "layer" to "house").isEmpty())
+        // two villages of one name, in two countries
+        for ((lat, lon, id) in listOf(Triple("51.36", "4.5", "91"), Triple("51.36", "4.52", "91"), Triple("51.5", "5.98", "101"))) {
+            assertEquals(id, places("Kapelstraat 3 Heide", "lat" to lat, "lon" to lon, "zoom" to "12").first().s("osm_id"))
+        }
+        // another region has a town of the village's name with this street, without the number: not the house near the village
+        val other = open(File("src/test/resources/fixtures/offline/near-village-2.search.sqlite"))
+        for (both in listOf(listOf(region, other), listOf(other, region))) {
+            assertEquals("120", places("Statiestraat 88 Wakken", of = OfflineGeocoder { both }).first().s("osm_id"))
+            assertEquals("121", places("Statiestraat 90 Wakken", of = OfflineGeocoder { both }).first().s("osm_id"))
+            assertEquals("51", places("Vooruitgangsstraat 21 Harelbeke", of = OfflineGeocoder { both }).first().s("osm_id"))
+        }
+        // the only number 77 is far from the village, the only 33 on a street of another name
+        for (q in listOf("Hendolfstraat 77 Steenhuffel", "Hendolfstraat 33 Steenhuffel")) {
+            assertTrue(q, places(q).none { it.s("type") == "house" })
+        }
+    }
+
+    @Test
+    fun `the municipality of a village is typed`() {
+        // search.rs `the_municipality_of_a_village_is_typed`: Ougrée is a village of Seraing, Jambes one of Namur, which
+        // is a province too
+        val file = File("src/test/resources/fixtures/offline/municipality.search.sqlite")
+        val local = OfflineGeocoder { listOf(open(file)) }
+        fun ids(q: String): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        for ((q, id) in listOf(
+            "Rue de Boncelles 84 Seraing" to "1",
+            "Rue de Fraigneux 84 Seraing" to "2",
+            "Rue Abel 11 Morlanwelz" to "3",
+            "Rue Abel 11 Morlanwelz-Mariemont" to "3",
+            "Rue Abel Hélin 11 Morlanwelz" to "4",
+            // the province isn't the town
+            "Rue du Pont 3 Namur" to "5",
+            "Rue Basse 7 Dinant" to "8",
+            "Rue Neuve 2 Espierres-Helchin" to "10",
+            "Rue Haute 1 Seraing" to "12",
+            "Rue Haute 1 Ougrée" to "11",
+            "Rue Longue 9 Seraing" to "13",
+            "Rue Longue 9 Ougrée Seraing" to "13",
+            "Rue de Dave 4 Namur" to "15",
+            "Rue Basse 5 Namur" to "54",
+            "Rue Basse 5 Namur Namur" to "54",
+            "Rue Basse 5, Namur, Namur, Belgique" to "54",
+            "Rue Courte Namur" to "43",
+            "Kremsbrücke 8 Krems in Kärnten" to "55",
+            // a town's name alone is the town
+            "Wavre-Sainte-Catherine" to "30",
+            "Sint-Katelijne-Waver" to "30",
+        )) {
+            assertEquals(q, id, ids(q).first())
+        }
+        // the village's house, the town's street, another town's house
+        assertEquals(listOf("47", "46", "49"), ids("Rue Grande 9 Namur").take(3))
+    }
+
+    @Test
+    fun `a postcode in two halves comes before the houses of its numbers`() {
+        // search.rs `a_postcode_in_two_halves_before_the_houses_of_its_numbers`
+        val region = open(File("src/test/resources/fixtures/offline/postcode-halves.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun found(vararg asked: Pair<String, String>): List<JsonObject> {
+            val answer = local.answer("/api", asked.toList())
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+        }
+        fun first(q: String) = found("q" to q).first().let { it.s("housenumber") ?: it.s("name") }
+        for ((q, wanted) in listOf(
+            "407 11 Děčín" to "407 11",
+            "Decin 407 11" to "407 11",
+            // while the town is being typed
+            "407 11 Děč" to "407 11",
+            // the house with its postcode, and one where the postcode isn't
+            "Zvole 252, 252 45" to "252",
+            "Děčín 11" to "11",
+            "110 00 Zvole" to "110",
+        )) {
+            assertEquals(q, wanted, first(q))
+        }
+        // the same postcode in another town: the one nearer to the map stays the first
+        for ((lat, towns) in listOf("50.15" to listOf("Praha", "Pramanta"), "50.9" to listOf("Pramanta", "Praha"))) {
+            val places = found("q" to "110 00 Pra", "lon" to "14.2", "lat" to lat, "zoom" to "12")
+            assertEquals(lat, towns, places.take(2).map { it.s("city") })
+            assertEquals(lat, listOf("110 00", "110 00", null), places.take(3).map { it.s("name") })
+        }
+    }
+
+    @Test
     fun `the letters of the canton behind a town, and a street without house numbers`() {
         // search.rs `letters_of_the_canton_behind_a_town`: the houses' town is "Reinach AG", their street's Reinach
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/canton-letters.search.sqlite"))) }
@@ -260,6 +484,42 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `distant shop does not hide a nearby sight spelled almost the same`() {
+        // e2e_tests.rs `distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same`
+        val region = open(File("src/test/resources/fixtures/offline/sights-and-stops.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun ids(q: String, at: List<Pair<String, String>>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q, "lang" to "en", "location_bias_scale" to "0.3") + at)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        fun at(lon: Double, lat: Double, zoom: Int) = listOf("lon" to "$lon", "lat" to "$lat", "zoom" to "$zoom")
+        val berlin = at(13.405, 52.52, 14)
+        val q = "checkpoint charly"
+        assertEquals(listOf("10", "11"), ids(q, berlin))
+        assertEquals(listOf("12", "13"), ids("Zugspite", at(10.99, 47.48, 14)))
+        assertEquals(listOf("14", "15", "16"), ids("mini europa", at(4.352, 50.847, 14)))
+        for (bias in listOf(emptyList(), at(9.99, 53.55, 14), at(13.405, 52.52, 8))) {
+            assertEquals("$bias", listOf("11"), ids(q, bias))
+        }
+        assertEquals(listOf("11"), ids("checkpoint charly hamburg", berlin))
+        assertEquals(listOf("11"), ids(q, berlin + ("osm_tag" to "shop")))
+        assertEquals(listOf("11"), ids(q, berlin + ("layer" to "house")))
+
+        // Another region supplied a strong match. Only a distant one allows the local lookup.
+        // Keep one spelling suggestion, even with a station of the same name.
+        fun nearby(onlyDistant: Boolean): List<String> {
+            val pending = region.begin(SearchParams("Brandenburgr Tor", 13.385 to 52.516, 14))
+            assertFalse(pending.strong)
+            assertTrue(pending.onlyDistant)
+            return pending.finish(typo = false, foundStreet = false, calledNear = false, onlyDistant = onlyDistant)
+                .mapNotNull { region.index.info(it.target.doc)?.osm }
+        }
+        assertEquals(listOf("N1"), nearby(true))
+        assertEquals(emptyList<String>(), nearby(false))
+    }
+
+    @Test
     fun `a sight before its stops in the town typed`() {
         // e2e_tests.rs `a_sight_before_its_stops_in_the_town_typed`
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/sights-and-stops.search.sqlite"))) }
@@ -281,6 +541,26 @@ class OfflineSearchTest {
         assertTrue("$found", "9" in found && found.indexOf("2") in 0..<found.indexOf("9"))
         assertEquals("4", first("Aldi Berlin", "de", near))
         assertEquals("6", first("Hauptstraße Berlin", "de", near))
+    }
+
+    @Test
+    fun `a sight named with its town`() {
+        // e2e_tests.rs a_sight_named_with_its_town
+        val index = open(File("src/test/resources/fixtures/offline/sight-town.search.sqlite"))
+        val local = OfflineGeocoder { listOf(index) }
+        fun ids(q: String, vararg filters: Pair<String, String>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q, "lang" to "en") + filters)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        assertEquals("1", ids("Belfry of Bruges").first())
+        assertEquals("2", ids("Royal Palace of Brussels").first())
+        assertEquals("3", ids("Royal Palace of Laeken").first())
+        assertEquals("4", ids("Berlin TV Tower").first())
+        assertEquals(listOf("5", "6"), ids("Vianden Castle"))
+        assertEquals("5", ids("Castle of Vianden").first())
+        assertFalse("1" in ids("Belfry of Brussels"))
+        assertFalse("1" in ids("Belfry of Bruges", "bbox" to "4,50,5,51"))
     }
 
     @Test
@@ -334,7 +614,7 @@ class OfflineSearchTest {
     @Test
     fun `street words written apart, as search rs splits them`() {
         // (the search trims the query: its last word is always being typed; the helper takes both)
-        fun split(s: String) = splitStreetWords(wordsFolded(fold(s), false), !s.endsWith(' '), false)?.first?.joinToString(" ")
+        fun split(s: String) = splitStreetWords(QueryWords.of(s), !s.endsWith(' '), false)?.first?.words?.joinToString(" ")
         assertEquals("rastatter strasse", split("Rastatterstraße"))
         assertEquals("rastatter strasse", split("Rastatterstraße "))
         assertEquals("rastatter strasse 5", split("Rastatterstraße 5"))
@@ -343,17 +623,17 @@ class OfflineSearchTest {
         assertEquals("frankfurter landstrasse", split("Frankfurterlandstraße"))
         assertEquals("bremer heerstrasse", split("Bremerheerstraße"))
         // the abbreviation of a complete word when nothing matched well as typed
-        assertEquals("rastatter str 7", splitStreetWords(wordsFolded(fold("Rastatterstr 7"), false), true, true)?.first?.joinToString(" "))
-        assertEquals("frankfurter landstr 12", splitStreetWords(wordsFolded(fold("Frankfurterlandstr 12"), false), true, true)?.first?.joinToString(" "))
+        assertEquals("rastatter str 7", splitStreetWords(QueryWords.of("Rastatterstr 7"), true, true)?.first?.words?.joinToString(" "))
+        assertEquals("frankfurter landstr 12", splitStreetWords(QueryWords.of("Frankfurterlandstr 12"), true, true)?.first?.words?.joinToString(" "))
         assertEquals("frankfurter landstr", split("Frankfurterlandstr"))
         // a complete street word as a whole word, the one being typed as a prefix
-        assertEquals(listOf(listOf(" rastatter strasse "), listOf(" kolner weg")), splitStreetWords(wordsFolded(fold("Rastatterstraße Kölnerweg"), false), true, false)?.second)
+        assertEquals(listOf(listOf(" rastatter strasse "), listOf(" kolner weg")), splitStreetWords(QueryWords.of("Rastatterstraße Kölnerweg"), true, false)?.second)
         // a complete abbreviation: as written or the street word, as whole words
-        assertEquals(listOf(listOf(" bremer str ", " bremer strasse ")), splitStreetWords(wordsFolded(fold("Bremerstr Bremen"), false), true, true)?.second)
-        assertEquals(null, splitStreetWords(wordsFolded(fold("Berlinerpl 7"), false), true, true))
+        assertEquals(listOf(listOf(" bremer str ", " bremer strasse ")), splitStreetWords(QueryWords.of("Bremerstr Bremen"), true, true)?.second)
+        assertEquals(null, splitStreetWords(QueryWords.of("Berlinerpl 7"), true, true))
         // no more than MAX_QUERY_WORDS words
-        assertEquals(MAX_QUERY_WORDS, splitStreetWords(List(MAX_QUERY_WORDS - 1) { "rastatterstrasse" }, true, false)?.first?.size)
-        assertEquals(null, splitStreetWords(List(MAX_QUERY_WORDS) { "rastatterstrasse" }, true, false))
+        assertEquals(MAX_QUERY_WORDS, splitStreetWords(QueryWords.spaced(List(MAX_QUERY_WORDS - 1) { "rastatterstrasse" }), true, false)?.first?.words?.size)
+        assertEquals(null, splitStreetWords(QueryWords.spaced(List(MAX_QUERY_WORDS) { "rastatterstrasse" }), true, false))
         assertEquals("rastatter str", split("rastatterstr"))
         assertEquals("berliner plat", split("Berlinerplat"))
         for (none in listOf("Berlinerpla", "rastatterstr ", "Daimlerstr 6", "Amsterdam", "Hauptstraße", "Rastatterst", "Merweg", "Rastatter Straße", "Wasserburg")) {
@@ -476,11 +756,7 @@ class OfflineSearchTest {
     @Test
     fun `a street one region has as typed ends the search for similar streets in the others`() {
         // a region that doesn't know Kirchgasse, which has no 12, but Hirschgasse, which has one
-        val copy = File.createTempFile("without", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(copy, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("DELETE FROM nw WHERE w = 'kirchgasse'")
-        }
+        val copy = alteredBy("DELETE FROM nw WHERE w = 'kirchgasse'")
         val other = open(copy)
         fun streets(vararg regions: OfflineSearch): List<String?> {
             val answer = OfflineGeocoder { regions.toList() }.answer("/api", listOf("q" to "Kirchgasse 12 Tübingen"))
@@ -522,6 +798,15 @@ class OfflineSearchTest {
         // … and once where only one of them is asked for
         val onlyCafes = ask("/reverse", "lon" to "9.0576", "lat" to "48.5196", "osm_tag" to "amenity:cafe", "radius" to "1", "limit" to "50")
         assertEquals(1, onlyCafes.count { it.s("osm_id") == "4347447721" })
+    }
+
+    @Test
+    fun `nearby can ask the offline index for the next fifty places`() {
+        fun nearby(limit: Int) = ask("/reverse", marktplatz, marktplatzLat, "osm_tag" to "amenity", "radius" to "2", "limit" to limit.toString())
+        val more = nearby(101)
+        assertEquals(100, more.size)
+        assertEquals(nearby(50), more.take(50))
+        assertEquals(50, ask("/reverse", marktplatz, marktplatzLat, "radius" to "2", "limit" to "101").size)
     }
 
     @Test
@@ -669,14 +954,8 @@ class OfflineSearchTest {
     @Test
     fun `a table missing is damage, though SQLite finds nothing wrong`() {
         for (sql in listOf("DROP TABLE nw", "ALTER TABLE rev DROP COLUMN s", "DROP TABLE meta", "ALTER TABLE nw DROP COLUMN n")) {
-            val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-            fixture.copyTo(copy, overwrite = true)
-            android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
-            try {
-                open(copy)
-                fail("opened after $sql")
-            } catch (_: DamagedIndexException) {
-            }
+            val copy = alteredBy(sql)
+            assertThrows("opened after $sql", DamagedIndexException::class.java) { open(copy) }
         }
     }
 
@@ -684,15 +963,9 @@ class OfflineSearchTest {
     fun `a posting list of another kind, or with an id beyond the documents, is damage`() {
         // (the last two: 2^32, which an int cut would read as 0, and 2^64, which 64 bits would)
         for (p in listOf("x'02'", "x'00ffffff7f'", "x'008080808010'", "x'0080808080808080808002'")) {
-            val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-            fixture.copyTo(copy, overwrite = true)
-            android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-                it.execSQL("UPDATE nw SET p = $p")
-            }
-            try {
+            val copy = alteredBy("UPDATE nw SET p = $p")
+            assertThrows("searched postings $p", DamagedIndexException::class.java) {
                 open(copy).search(SearchParams(q = "Stiftskirche"))
-                fail("searched postings $p")
-            } catch (_: DamagedIndexException) {
             }
         }
     }
@@ -711,10 +984,8 @@ class OfflineSearchTest {
         fun withNumbers(vararg rows: Pair<String, Int>): File = numbersCopy(street, *rows)
         val numbers = open(withNumbers("1" to 16, "2" to 0)).index.housenumbers(street)
         assertEquals(listOf("1" to true, "2" to false), numbers.map { it.text to it.named })
-        try {
+        assertThrows("read a house number flag this app doesn't know", DamagedIndexException::class.java) {
             open(withNumbers("1" to 32)).index.housenumbers(street)
-            fail("read a house number flag this app doesn't know")
-        } catch (_: DamagedIndexException) {
         }
     }
 
@@ -780,22 +1051,14 @@ class OfflineSearchTest {
 
     @Test
     fun `no format and a broken posting list are damage`() {
-        fun damagedBy(sql: String): File = File.createTempFile("broken", ".search.sqlite").apply {
-            deleteOnExit()
-            fixture.copyTo(this, overwrite = true)
-            android.database.sqlite.SQLiteDatabase.openDatabase(path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
-        }
-        try {
-            open(damagedBy("DELETE FROM meta WHERE k = 'format'"))
-            fail("opened a file without a format")
-        } catch (_: DamagedIndexException) {
+        val unversioned = alteredBy("DELETE FROM meta WHERE k = 'format'")
+        assertThrows("opened a file without a format", DamagedIndexException::class.java) {
+            open(unversioned)
         }
         // a raw posting list whose varint runs past its end
-        val broken = open(damagedBy("UPDATE nw SET p = x'0080'"))
-        try {
+        val broken = open(alteredBy("UPDATE nw SET p = x'0080'"))
+        assertThrows("searched a broken posting list", DamagedIndexException::class.java) {
             broken.search(SearchParams(q = "Stiftskirche"))
-            fail("searched a broken posting list")
-        } catch (_: DamagedIndexException) {
         }
     }
 
@@ -805,31 +1068,17 @@ class OfflineSearchTest {
             java.util.zip.DeflaterOutputStream(out).use { it.write(ByteArray(10_000) { (it % 7).toByte() }) }
         }.toByteArray()
         assertEquals(10_000, inflate(whole).size)
-        try {
+        assertThrows("read a cut-off block", java.util.zip.DataFormatException::class.java) {
             inflate(whole.copyOf(whole.size / 2))
-            fail("read a cut-off block")
-        } catch (_: java.util.zip.DataFormatException) {
         }
-        val copy = File.createTempFile("meta", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(copy, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE meta SET v = 'x' WHERE k = 'doc_block'")
-        }
-        try {
-            open(copy)
-            fail("opened a file without a block size")
-        } catch (_: DamagedIndexException) {
-        }
+        val copy = alteredBy("UPDATE meta SET v = 'x' WHERE k = 'doc_block'")
+        assertThrows("opened a file without a block size", DamagedIndexException::class.java) { open(copy) }
     }
 
     @Test
     fun `a region whose index fails is left out, the others answer`() {
-        val damaged = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(damaged, overwrite = true)
         // the records are fine (it opens), the documents don't inflate
-        android.database.sqlite.SQLiteDatabase.openDatabase(damaged.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE doc SET z = x'0001020304'")
-        }
+        val damaged = alteredBy("UPDATE doc SET z = x'0001020304'")
         val bad = open(damaged)
         val failed = ArrayList<Throwable>()
         val engines = object : SearchEngines {
@@ -851,11 +1100,7 @@ class OfflineSearchTest {
         // … also when it fails only while its winners are written: a reverse lookup of a kind
         // finds its hits in the records and their identity in the documents, and reads the
         // address parts only for the answer
-        val noParts = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(noParts, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(noParts.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE part SET j = 'x'")
-        }
+        val noParts = alteredBy("UPDATE part SET j = 'x'")
         val partless = open(noParts)
         val pharmacies = listOf("lon" to "9.0536", "lat" to "48.5203", "osm_tag" to "amenity:pharmacy", "radius" to "1", "limit" to "5")
         val near = OfflineGeocoder { listOf(partless) }.answer("/reverse", pharmacies)
@@ -864,15 +1109,9 @@ class OfflineSearchTest {
         assertEquals(200, nearToo.status)
         assertTrue(nearToo.body, nearToo.body.contains("pharmacy"))
         // a document block gone is damage too, not "no such place"
-        val noDocs = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(noDocs, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(noDocs.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("DELETE FROM doc")
-        }
-        try {
+        val noDocs = alteredBy("DELETE FROM doc")
+        assertThrows("read a document of a block that is gone", DamagedIndexException::class.java) {
             open(noDocs).index.info(0)
-            fail("read a document of a block that is gone")
-        } catch (_: DamagedIndexException) {
         }
         // … and a block missing a line (the others would be read as their neighbours)
         val shifted = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
@@ -885,10 +1124,8 @@ class OfflineSearchTest {
             }.toByteArray()
             db.execSQL("UPDATE doc SET z = ? WHERE b = 0", arrayOf<Any>(cut))
         }
-        try {
+        assertThrows("read a block with a document missing", DamagedIndexException::class.java) {
             open(shifted).index.info(0)
-            fail("read a block with a document missing")
-        } catch (_: DamagedIndexException) {
         }
         // … and a street's house numbers gone (the street says how many it has)
         val street = region.search(SearchParams(q = "Münzgasse 32")).first { it.target.isHn }.target.doc
@@ -897,17 +1134,11 @@ class OfflineSearchTest {
         android.database.sqlite.SQLiteDatabase.openDatabase(noNumbers.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DELETE FROM hn WHERE b = ?", arrayOf<Any>(street / 64))
         }
-        try {
+        assertThrows("read a street without the house numbers it has", DamagedIndexException::class.java) {
             open(noNumbers).index.housenumbers(street)
-            fail("read a street without the house numbers it has")
-        } catch (_: DamagedIndexException) {
         }
         // a region failing while its words are looked up (a broken posting list): the other answers
-        val noWords = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(noWords, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(noWords.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE nw SET p = x'0080'")
-        }
+        val noWords = alteredBy("UPDATE nw SET p = x'0080'")
         val broken = open(noWords)
         val failedToo = ArrayList<OfflineSearch>()
         val both = object : SearchEngines {
@@ -978,17 +1209,11 @@ class OfflineSearchTest {
 
     @Test
     fun `a file of another format is not read`() {
-        val newer = File.createTempFile("newer", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(newer, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(newer.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE meta SET v = '${SEARCH_INDEX_FORMAT + 1}' WHERE k = 'format'")
-        }
-        try {
+        val newer = alteredBy("UPDATE meta SET v = '${SEARCH_INDEX_FORMAT + 1}' WHERE k = 'format'")
+        val e = assertThrows("read a file of format ${SEARCH_INDEX_FORMAT + 1}", UnsupportedIndexException::class.java) {
             open(newer)
-            fail("read a file of format ${SEARCH_INDEX_FORMAT + 1}")
-        } catch (e: UnsupportedIndexException) {
-            assertEquals(SEARCH_INDEX_FORMAT + 1, e.format)
         }
+        assertEquals(SEARCH_INDEX_FORMAT + 1, e.format)
     }
 
     @Test

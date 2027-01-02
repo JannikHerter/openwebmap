@@ -1,3 +1,5 @@
+import { countryAt } from "@openwebmap/shared/countries";
+import risk from "./change-risk.json" with { type: "json" };
 import type { Departure, MotisItinerary, MotisLeg, PlanOffset } from "./motis.ts";
 
 /**
@@ -46,28 +48,55 @@ const OTHER_PLATFORM_S = 120;
 /** What a lost connection counts at most, also with no way on at all. */
 const MAX_LOSS_MIN = 240;
 
-const LONG_DISTANCE = new Set([
-  "HIGHSPEED_RAIL",
-  "LONG_DISTANCE",
-  "NIGHT_RAIL",
-  "COACH",
-  "AIRPLANE",
-]);
-const REGIONAL = new Set(["REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN", "RAIL"]);
+/** The kinds of vehicles delays were measured for, by MOTIS' mode. */
+const KIND: Record<string, string> = {
+  HIGHSPEED_RAIL: "long",
+  LONG_DISTANCE: "long",
+  NIGHT_RAIL: "long",
+  REGIONAL_FAST_RAIL: "fast",
+  REGIONAL_RAIL: "regional",
+  RAIL: "regional",
+  SUBURBAN: "suburban",
+  TRAM: "tram",
+  BUS: "bus",
+  SUBWAY: "subway",
+};
+/** Per country, arriving and onward kind: % of changes that fail, by minutes to spare. */
+const MEASURED: Record<string, Record<string, Record<string, number[]>>> = risk.percent;
 
 /**
- * How likely a ride arrives more than `slackMin` late: a rough estimate (we
- * keep no delay history). Long-distance trains: 40 % are 6 minutes late or more, as
- * Deutsche Bahn reports for 2025. The rest is assumed: 10 % of regional trains, 7 % of buses,
- * trams and metros, and how fast it gets less likely with more minutes.
+ * How likely a ride arrives so late that the next one is missed, with `slackMin` to spare.
+ * Measured in Switzerland and for trains in Germany (`country`: whose delays the arriving one has,
+ * ISO code in lower case), guessed elsewhere. docs/data-sources/transit.md, "Missed changes".
  */
-export function lateChance(mode: string, slackMin: number): number {
-  const [some, fade] = LONG_DISTANCE.has(mode)
-    ? [0.65, 12]
-    : REGIONAL.has(mode)
-      ? [0.35, 5]
-      : [0.3, 4];
-  return some * Math.exp(-Math.max(0, slackMin) / fade);
+export function lateChance(
+  mode: string,
+  slackMin: number,
+  { country, onto }: { country?: string; onto?: string } = {},
+): number {
+  const slack = Math.max(0, slackMin);
+  const kind = KIND[mode] ?? "";
+  const measured = MEASURED[country ?? ""]?.[kind];
+  // (onto a kind that wasn't measured, a German bus: as onto a regional train, which mostly leaves on time)
+  const curve = measured?.[KIND[onto ?? ""] ?? ""] ?? measured?.regional;
+  if (curve) return between(curve, slack) / 100;
+  const [some, fade] =
+    kind === "long" || mode === "COACH" || mode === "AIRPLANE"
+      ? [0.65, 12]
+      : kind === "fast" || kind === "regional" || kind === "suburban"
+        ? [0.35, 5]
+        : [0.3, 4];
+  return some * Math.exp(-slack / fade);
+}
+
+/** The value of `curve` at `slack` minutes, on the line between its points; after the last one it stays. */
+function between(curve: number[], slack: number): number {
+  const at = risk.minutes.findIndex((m) => m >= slack);
+  const [last, before, after] = [curve.at(-1) ?? 0, curve[at - 1], curve[at]];
+  if (after === undefined) return last;
+  const [from, to] = [risk.minutes[at - 1], risk.minutes[at]];
+  if (before === undefined || from === undefined || to === undefined) return after;
+  return before + ((after - before) * (slack - from)) / (to - from);
 }
 
 /** A change between two vehicles of a trip. */
@@ -82,9 +111,42 @@ interface Change {
   slackMin: number;
 }
 
-const chanceOf = (c: Change) => lateChance(c.arriving.mode, c.slackMin);
+/** Regional trains that stop less often are late more often, and MOTIS has one mode for both. */
+const FAST = /^(IRE?|RE|RRX|MEX|FEX|PE)(?![A-Z])/;
+const modeOf = (l: MotisLeg) =>
+  l.mode === "REGIONAL_RAIL" && FAST.test(l.displayName ?? "") ? "REGIONAL_FAST_RAIL" : l.mode;
+
+/** Behind a border a train is as late as where it comes from for that long (Basel, ../replay). */
+const BEHIND_BORDER_MIN = 60;
+
+/**
+ * Whose delays the arriving vehicle has: of the country in which it was an hour before, as far as
+ * we know its way, if they were measured there. Else where one changes. By where the stops are:
+ * MOTIS' `tz` is the feed's, "Europe/Berlin" also in Switzerland.
+ */
+function delaysOf(arriving: MotisLeg): string | undefined {
+  const { from, to, intermediateStops = [], startTime } = arriving;
+  // (before it leaves the last stop on the way, as MOTIS' search for the chances reckons)
+  const by = ms(intermediateStops.at(-1)?.departure ?? startTime) - BEHIND_BORDER_MIN * MIN;
+  const before = intermediateStops.findLast((s) => s.departure && ms(s.departure) <= by) ?? from;
+  const country = countryAt([before.lon, before.lat]);
+  const kind = KIND[modeOf(arriving)] ?? "";
+  return MEASURED[country ?? ""]?.[kind] ? country : countryAt([to.lon, to.lat]);
+}
+
+const chanceOf = ({ arriving, onward, slackMin }: Change): number =>
+  lateChance(modeOf(arriving), slackMin, { country: delaysOf(arriving), onto: modeOf(onward) });
 const runs = (it: MotisItinerary) => !it.legs.some((l) => l.cancelled === true);
 const isRide = (l: MotisLeg) => !!l.tripId;
+
+/** Only wheelchair plans get walk warnings from `withoutSteps`. Known steps are worse than
+ * an unchecked walk when deciding which trips with extra changes to leave out. */
+function walkWarning(it: MotisItinerary) {
+  if (it.legs.some((l) => l.steps)) return 2;
+  return it.legs.some((l) => l.stepsUnchecked) ? 1 : 0;
+}
+
+export const stepFree = (it: MotisItinerary) => walkWarning(it) === 0;
 
 export function changesOf(it: MotisItinerary): Change[] {
   const out: Change[] = [];
@@ -240,7 +302,7 @@ const missedKey = (onward: MotisLeg) =>
   `${onward.tripId}\u0000${onward.from.stopId}\u0000${onward.startTime}`;
 
 /** The plan's query for the ways on: the same options, but not its page. */
-function queryOn(query: URLSearchParams, onward: MotisLeg | undefined): URLSearchParams {
+export function queryOn(query: URLSearchParams, onward: MotisLeg | undefined): URLSearchParams {
   const q = new URLSearchParams(query);
   for (const p of ["pageCursor", "searchWindow", "numItineraries", "numLegAlternatives"])
     q.delete(p);
@@ -338,7 +400,13 @@ export function withoutPointlessChanges(weighed: Weighed[]): Weighed[] {
         const longer =
           Math.max(0, ms(b.it.startTime) - ms(a.it.startTime)) +
           Math.max(0, ms(a.it.endTime) - ms(b.it.endTime));
-        return fewer > 0 && runs(a.it) && a.lossMin <= b.lossMin && longer / MIN <= fewer * worth;
+        return (
+          fewer > 0 &&
+          a.lossMin <= b.lossMin &&
+          longer / MIN <= fewer * worth &&
+          runs(a.it) &&
+          walkWarning(a.it) <= walkWarning(b.it)
+        );
       }),
   );
 }
@@ -410,7 +478,7 @@ export async function suggest(
 ): Promise<MotisItinerary[]> {
   const ways = await findWaysOn(trips, o.query, o.search, o.signal, o.ahead);
   const kept = withoutPointlessChanges(weigh(trips, ways, o.arriveBy));
-  const usable = kept.filter(({ it }) => runs(it));
+  const usable = kept.filter(({ it }) => runs(it) && stepFree(it));
   const best = Math.min(...usable.map((w) => w.cost));
   const top = o.firstPage && kept.length > 1 ? usable.find((w) => w.cost === best) : undefined;
   return kept.map((w) => ({

@@ -33,6 +33,18 @@ const limits = createServer((req, res) => {
   verdict(res);
 });
 
+let missing = "de,nl";
+const traffic = createServer((req, res) => {
+  check(
+    "traffic sees no route or cookie",
+    req.method === "GET" &&
+      req.url === "/routing-traffic" &&
+      !req.headers.cookie &&
+      !req.headers["x-question"],
+  );
+  if (missing) res.writeHead(204, { "X-Owm-Traffic-Missing": missing }).end();
+});
+
 const routed: Array<{ what: string; body: string; type?: string }> = [];
 const router = createServer(async (req, res) => {
   let body = "";
@@ -41,7 +53,7 @@ const router = createServer(async (req, res) => {
   res.end("{}");
 });
 
-for (const server of [limits, router]) {
+for (const server of [limits, router, traffic]) {
   server.listen(0, "0.0.0.0");
   await once(server, "listening");
 }
@@ -53,7 +65,7 @@ try {
     ...["run", "-d", "--name", NAME, "-p", "127.0.0.1::8080"],
     ...["--add-host", "host.docker.internal:host-gateway"],
     ...["-e", `VALHALLA_UPSTREAM=${host(router)}`, "-e", `LIMITS_UPSTREAM=${host(limits)}`],
-    ...["-e", "TRAFFIC_UPSTREAM=127.0.0.1:1"],
+    ...["-e", `TRAFFIC_UPSTREAM=${host(traffic)}`],
     ...["-v", `${CADDYFILE}:/etc/caddy/Caddyfile:ro`, IMAGE],
   );
   const gateway = `http://${docker("port", NAME, "8080/tcp").split("\n")[0]}`;
@@ -103,6 +115,25 @@ try {
     routed,
   );
 
+  const live = JSON.stringify({ speed_types: ["current"] });
+  const coverage = async () => {
+    const res = await post("route", live, { cookie: "secret" });
+    check("live route still reaches the router", res.ok && routed.at(-1)?.body === live);
+    return res.headers.get("x-owm-traffic-missing");
+  };
+  check(
+    "background searches carry the same header",
+    ok.headers.get("x-owm-traffic-missing") === missing,
+  );
+  check("the route names countries still loading", (await coverage()) === missing);
+  missing = "none";
+  check("a fresh route sees the finished write", (await coverage()) === missing);
+  missing = "";
+  check("a stalled writer still leaves a route with a warning", (await coverage()) === "*");
+  traffic.closeAllConnections();
+  traffic.close();
+  check("a stopped writer still leaves a route with a warning", (await coverage()) === "*");
+
   const about = async (request: () => Promise<Response>) => {
     asked.length = 0;
     await (await request()).arrayBuffer();
@@ -138,7 +169,7 @@ try {
       () => get("/tiles/basemap.pmtiles", { range: "bytes=0-", "if-range": "9" }),
       "GET /archive bytes=0- 9",
     ],
-    ["a region", () => get("/tiles/offline/nl.1.routing.tar"), "GET /archive"],
+    ["a region", () => get("/tiles/offline/nl.1.routing.tar.gz"), "GET /archive"],
     [
       "a piece of the engine's data",
       () => get("/data/packs/graph-1.pack", { range: "bytes=0-9" }),
@@ -231,7 +262,7 @@ try {
   } catch {
     // it never started
   }
-  for (const server of [limits, router]) {
+  for (const server of [limits, router, traffic]) {
     server.closeAllConnections();
     server.close();
   }

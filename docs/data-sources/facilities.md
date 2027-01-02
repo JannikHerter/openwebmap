@@ -1,20 +1,27 @@
-# Public toilets and drinking water in Nearby
+# Public toilets and drinking water
 
-The web and Android apps ask the geocoder first. For these two categories they also ask
+In Nearby, the web and Android apps ask the geocoder. For these two categories they also ask
 `/api/places/v1/facilities?lon=…&lat=…&km=…` for the nearest 100 records of each register
 in the search circle (at most 25 km). Publishers receive no search coordinates. The phone
 skips this request when using its offline index. A missing register leaves the OSM list usable.
+
+When planning a trip, Along the route also checks the registers for an unfiltered Toilets
+search. One request covers the route from its midpoint, with a radius of half the route
+length plus 1.5 km. Beyond 47 km this would exceed the 25 km limit, so longer trips use
+only the geocoder. Both clients match against up to 100 geocoder hits, add toilets within
+1.5 km of the actual route, then choose up to 40 results spread along it. A dense area can
+fill either source's limit. The list and the full place card credit the registers.
 
 A location from a register can add a result or give details on the list and the card
 opened from it. Both clients keep the OSM identity, name, position, access and hours.
 A single site within 12 m of a single same-kind result can supply details unless the
 result has restricted access. A possible duplicate within 45 m (80 m in Graz) adds no pin.
 Two new pins of one kind have to be at least 15 m apart. This compares against the search
-results, which can omit unnamed places or stop at 50. It cannot establish that the map
-has no other object there.
+results, which can omit unnamed places or stop at 50 in Nearby and 100 along a route.
+It cannot establish that the map has no other object there.
 
 The register's hours and conditions appear as text in the source language. Only OSM hours
-can put a place in “Open now”. A Paris outage on a match prevents that, and an outage alone
+can put a place in “Open now”. A Paris or Madrid outage on a match prevents that, and an outage alone
 adds no result. The date shown is the register update, not the last inspection. Access to
 parks and buildings, frost and maintenance can still prevent a visit.
 
@@ -52,12 +59,47 @@ Checked 2026-12-27. The numbers below count accepted records before matching.
   Use LAM and PHI in degrees. The register has no hours. Some facilities close for winter
   and some need a key. Omit dedicated accessible-only and cemetery sites.
 
+### Madrid
+
+The [city’s reuse terms](https://datos.madrid.es/pages/condiciones-generales-ayuntamiento-de-madrid)
+allow commercial adaptation and redistribution. Both the catalogue and the downloads name
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The list and card credit Ayuntamiento
+de Madrid, link the register and licence, and give the update date and the changes made.
+These counts are from 28 December 2026.
+
+- [Drinking fountains](https://datos.madrid.es/dataset/300051-0-fuentes/information).
+  Of 2,322 rows in the daily JSON, 1,142 were in service for people, including mixed
+  human and pet fountains. Another 1,157 were temporarily closed or out of service.
+  Use these only for outage reports on matches. Skip unknown locations, uses and states.
+  Green spaces can have gates and opening times. Keep the site directions and warn about
+  access. A model name alone cannot establish wheelchair access.
+- [Permanent public toilets](https://datos.madrid.es/dataset/300103-0-aseos-publicos-operativos/information).
+  The city describes free timed use, universal design and baby changing tables across this
+  network. The monthly CSV gives a commissioning date, no hours or current service state.
+  The 16 December edition had 119 usable sites out of 130.
+
+Both give ETRS89 / UTM 30N coordinates. Convert them and reject positions that disagree
+with longitude and latitude by more than 10 m (11 toilets). Use the conversion alone only
+when both geographic coordinates are explicitly null in the fountain file.
+
+Against points of the same kind in the 26 December map tiles at zoom 15, 272 operating
+taps (19 with grid coordinates only) and 24 toilets were more than 45 m away. These are
+candidate additions. In ten separate 1 km searches with the local geocoder and the
+facilities endpoint, the web matcher added all five sampled taps and five sampled toilets.
+For example, the search at 40.397349, −3.603244 gained the tap on Calle Caliza and
+the one at 40.377888, −3.711970 gained the toilet at Parque de Pradolongo.
+
 ## Operation
 
 `apps/places/src/facilities` reads each served country's registers in sequence on start
 and once a day. Failed downloads retry hourly. `PLACES_FACILITIES=0` disables the reader. Each request is limited to 30 s
 and 5 MB. A failed refresh leaves the previous records for at most three days from download.
 Paris exports must match the catalogue count and expire 14 days after publication. Graz
-expires a year after the file modification date. Other registers have no reliable edition
-date. WFS response times do not date the underlying observations. See `/v1/sources`
+expires a year after the file modification date. Madrid's CKAN catalogue supplies the
+current filenames, byte counts and publication times (`last_modified`, UTC). Accept only
+the expected resource id, city download path, licence, format and size. Water expires
+after 48 hours and toilets after 90 days from publication, even after a successful download.
+The city can skip a monthly edition. The [September CSV](https://datos.madrid.es/api/3/action/activity_data_show?id=e0d5fbdf-d4e2-4129-afaa-e115c1dcd78a)
+remained current for 77 days until 16 December.
+Other registers have no reliable edition date. WFS response times do not date the underlying observations. See `/v1/sources`
 for poll failures, dates and counts.

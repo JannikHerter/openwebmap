@@ -49,7 +49,7 @@ class QueryIntentTest {
         for (c in cases) {
             c as JsonObject
             val q = c["q"]!!.jsonPrimitive.content
-            val parsed = parseQuery(q, words)
+            val parsed = parseQuery(q, c["lang"]?.jsonPrimitive?.content?.let(::kindWords) ?: words)
             assertEquals(q, (c["intent"] as? JsonObject)?.let(::intentOf), parsed.intent)
             (c["guess"] as? JsonObject)?.let { assertEquals(q, intentOf(it), parsed.guess) }
             c["search"]?.jsonPrimitive?.content?.let { assertEquals(q, it, parsed.searchText) }

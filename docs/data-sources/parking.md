@@ -36,7 +36,7 @@ to search results, up from 18. The other three can appear as the city's own pins
 The adapters in `apps/places/src/parking/` poll each publisher independently, every five
 minutes unless indicated. Each appears in `/v1/sources` under `parking-<key>`. The service
 keeps one snapshot per feed. It checks the **observation time** before learning or serving
-a count. Entries expire after 15 minutes, even if requests still succeed. Bologna and
+a count. Entries normally expire after 15 minutes, even if requests still succeed. Strasbourg allows 20 minutes. Bologna and
 Rijeka allow 25 minutes for publication delay plus a ten-minute poll. Hamburg's
 individual counters update irregularly, so we allow 30 minutes there. Clock skew
 over one minute into the future, duplicate keys, invalid coordinates, missing or negative counts
@@ -63,16 +63,62 @@ contribute to the usual occupancy chart, in the hour measured.
 | stavanger | [Opencom.no / Stavanger kommune](https://opencom.no/nb_NO/dataset/stavanger-parkering) · [NLOD 2.0](https://data.norge.no/nlod/en/2.0) | Local clock and numeric vacancies by site name. No capacity. Ignore “Open”. |
 | valencia | [Ajuntament de València - Dades Obertes](https://opendata.vlci.valencia.es/es/dataset/parkings) · CC BY 4.0 | ArcGIS `id_aparcamiento` and epoch milliseconds. Negative codes and old positive counts coexist with live readings. |
 | gdynia | [Zarząd Dróg Miejskich / ZDiZ](https://otwartedane.gdynia.pl/pl/dataset/aktualne-dostepne-wolne-miejsca-parkingowe) · [CC BY, catalogue link](https://opendefinition.org/licenses/cc-by/) | This DATEX II table defines the number as vacancies. Key by point, Warsaw record time. Positive only, as unexplained drops to zero cannot establish full status. No capacity. |
-| utrecht | [Gemeente Utrecht, P-route](https://open.utrecht.nl/dataset/p-route-parkeren/3b37d18c-f1f0-44a4-b015-eb5ba552f5ff) · CC0 1.0 | Daily intersection of the city's IDs with the current Technolution directory in central Utrecht. Public SPDP v1 counts by UUID, fetched serially. Avoid duplicates with RDW. The directory includes other cities outside this grant. |
+| utrecht | [Gemeente Utrecht, P-route](https://open.utrecht.nl/dataset/p-route-parkeren/3b37d18c-f1f0-44a4-b015-eb5ba552f5ff) · CC0 1.0 | Daily intersection of the [municipal IDs](#utrecht-p-route) with the current Technolution directory in central Utrecht. Public SPDP v1 counts by UUID, fetched serially. Avoid duplicates with RDW. The directory includes other cities outside this grant. |
 | fintraffic | [Fintraffic, LIIPI](https://parking.fintraffic.fi/docs/index.html) · CC BY 4.0 | Daily operational car directory joined to one bulk utilization list by ID. Vehicle entrance or small polygon's bounding box centre. Use only open CAR records. Never add P+R and commercial quotas. Prefer the public tariff at mixed sites. P+R has a distinct key and label. [Retirement planned by summer 2027](https://www.fintraffic.fi/sites/default/files/2026-11/Joukkoliikenteen_liityntapysakointitietojen_lisaaminen.pdf). |
 | nantes | [Nantes Métropole](https://data.nantesmetropole.fr/explore/dataset/244400404_parkings-publics-nantes-disponibilites/) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | Status 5 only, public capacity after reservations by group ID. Respect the operator's full threshold. |
+| star | [STAR – Keolis Rennes](https://data.explore.star.fr/explore/dataset/tco-parcsrelais-star-etat-tr/) · [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | P+R by `idparc` and `lastupdate`. Only open sites with a known fill state. Accept `COMPLET` only with zero ordinary spaces free. |
+| strasbourg | [Eurométropole de Strasbourg](https://data.strasbourg.eu/explore/dataset/occupation-parkings-temps-reel/) · [Licence Ouverte 1.0](https://www.etalab.gouv.fr/wp-content/uploads/2014/05/Licence_Ouverte.pdf) | `libre` of `total` by `ident`. Exclude unknown (0) and closed (2). Keep full (3) with zero free. Even when open (1), the sign (`infousager`) can say `COMPLET` before the last spaces are taken. |
 
-The links for [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) on both clients
-use the shared licence table. **Nantes** is a separate database under ODbL 1.0.
-The entire adapted snapshot is available as [JSON](https://openwebmap.org/api/places/v1/parking?cachedBbox=-1.75,47.1,-1.35,47.4)
-on servers running this version. We publish the transformation in
+**Rennes** reserves its eight park-and-ride facilities for [STAR riders](https://www.star.fr/reseau-star/parc-relais/fonctionnement).
+Both apps request `riders=1` and show the restriction with the count (`standardSpacesFor`).
+Clients that omit this parameter receive no rider-only counts. The
+[entrance signs](https://data.explore.star.fr/api/explore/v2.1/catalog/datasets/tco-parcsrelais-star-etat-tr)
+report ordinary spaces separately (`jrdinfosoliste` of `capacitesoliste`). Never add EV,
+accessible or carpool spaces. On 28 December 2026 one carpool counter showed 19 free
+with a capacity of zero. The [portal terms](https://data.explore.star.fr/terms/terms-and-conditions/)
+refer reuse to the dataset licence. On 28 December 2026 at 18:48 UTC the whole
+portal had reached its daily limit of 150,000 calls. When STAR sends HTTP 429
+with a daily `reset_time`, skip polls until then. Counts still expire after 15 minutes.
+
+**Nantes and STAR** are separate databases under ODbL 1.0. Servers running this version
+offer the entire adapted snapshot of each as JSON for free
+([Nantes](https://openwebmap.org/api/places/v1/parking?cachedBbox=-1.75,47.1,-1.35,47.4),
+[STAR](https://openwebmap.org/api/places/v1/parking?cachedBbox=-1.85,47.95,-1.5,48.25&riders=1)).
+We publish the transformations in
 [`cities.ts`](../../apps/places/src/parking/cities.ts) and
-[`readings.ts`](../../apps/places/src/parking/readings.ts). No Nantes history is stored.
+[`readings.ts`](../../apps/places/src/parking/readings.ts). Each record carries the licence URL. Neither database contributes to history.
+
+**Strasbourg's clock.** The [export](https://data.strasbourg.eu/api/explore/v2.1/catalog/datasets/occupation-parkings-temps-reel/exports/json)
+puts `+00:00` on Paris wall time. On 28 December 2026 all 36 IDs, states, capacities and
+counts at `15:45:30+00:00` matched the [SIRAC bulletin](https://jadyn.strasbourg.eu/GPS/dynn.xml)
+dated `15:45:30.004+01:00`. The export arrived at 14:53 UTC. All 36 matched again at
+`15:51:30.003+01:00` in the export received at 14:57 UTC. We use only the licensed
+export, interpret that field in `Europe/Paris` and skip missing or repeated hours.
+The [city](https://data.strasbourg.eu/api/explore/v2.1/catalog/datasets/occupation-parkings-temps-reel)
+updates every three minutes and its cache can add five. An export received at 14:46:36 UTC
+already contained readings from 14:36:30 UTC. Allow 20 minutes from measurement so
+these counts survive until the next five-minute poll.
+
+### Utrecht P-route
+
+The city lists real-time car counts under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+Its [car directory](https://data.utrecht.nl/sites/default/files/open-data/p-route-autoparkeren.json)
+is a static file last modified on 25 January 2022. On 28 December 2026 its redirect to
+`open.utrecht.nl` returned HTTP 403 from the service host. We distribute just the 17
+public central Utrecht IDs extracted from the 57 entries. Recheck the city grant and
+review the ID diff when the city updates the file. Run this command on a downloaded copy.
+
+```sh
+node apps/places/scripts/utrecht-parking.ts p-route-autoparkeren.json
+```
+
+Check access, coordinates and the dynamic URL again in the
+[current SPDP directory](https://opendata.technolution.nl/opendata/parkingdata/v1).
+Only its HTTPS endpoints supply counts. On 28 December five IDs matched. Jaarbeurs
+P1, P2 and P4 had current counts, P3 had zero capacity and Paardenveld returned 404.
+The three counts were distinct from the ten RDW garages in the same area.
+La Vie and Springweg had different IDs in the two directories and no RDW counts.
+We do not infer permission from a matching name.
 
 ## How full it usually is
 

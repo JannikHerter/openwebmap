@@ -26,6 +26,6 @@ export default async function globalSetup(): Promise<void> {
       timeout: 30_000,
     });
   }
-  if (!process.env.OWM_BASE_URL)
+  if (!process.env.OWM_BASE_URL && process.env.OWM_E2E_PREVIEW !== "1")
     await assertOwnDevServer(devUrl, unbundled ? undefined : bundleKey);
 }

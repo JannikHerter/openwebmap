@@ -61,14 +61,19 @@ private class Table(val rows: List<List<String>>, val columns: Map<Column, Int>)
 
 /** So many lines may stand above the header: Google writes a list's description there. */
 private const val MAX_HEADER_LINE = 200
+private val QUOTED_OR_PARENTHESIZED = Regex("\"[^\"]*\"|\\([^()]*\\)")
 
 private fun findTable(csv: String): Table? {
     var from = 0
     var line = 0
     while (from < csv.length && line++ < MAX_HEADER_LINE) {
         val end = csv.indexOfAny(charArrayOf('\n', '\r'), from).let { if (it < 0) csv.length else it }
-        for (separator in listOf(',', ';', '\t')) {
-            val header = readRows(csv.substring(from, end), separator).firstOrNull().orEmpty()
+        // "WKT;Name" also matches as one WKT column. Try separators in header order,
+        // ignoring quoted cells and hints like "(lat, lon)". Keep single-column files.
+        val headerLine = csv.substring(from, end)
+        val separators = headerLine.replace(QUOTED_OR_PARENTHESIZED, "").filter { it in ",;\t" }
+        for (separator in separators.ifEmpty { "," }.toSet()) {
+            val header = readRows(headerLine, separator).firstOrNull().orEmpty()
             val columns = HashMap<Column, Int>()
             for ((i, cell) in header.withIndex()) for (c in Column.entries) if (c.called.containsMatchIn(cell)) columns.putIfAbsent(c, i)
             val located = (Column.LAT in columns && Column.LON in columns) || Column.BOTH in columns

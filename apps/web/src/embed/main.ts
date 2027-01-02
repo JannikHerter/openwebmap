@@ -5,7 +5,7 @@ import { phoneCameraBounds, regionBounds } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
 import { direction, language, languageReady, t } from "../lib/i18n.ts";
 import { onRegionChange, refreshRegion } from "../lib/servedRegion.ts";
-import { loadGl } from "../map/gl.ts";
+import { createMap, loadGl } from "../map/gl.ts";
 import { pmtilesTile } from "../map/pmtiles.ts";
 import {
   litePixelRatio,
@@ -76,7 +76,8 @@ function link(text: string, href: string, className: string): HTMLAnchorElement 
 }
 
 function titleOf(c: EmbedContent): string | undefined {
-  if (c.kind === "place") return c.name;
+  if (c.kind === "place")
+    return c.approximate ? [t("importRoughAddress"), c.name].filter(Boolean).join(" · ") : c.name;
   if (c.kind === "route") {
     const names = c.waypoints.map((w) => w.name).filter(Boolean);
     return names.length === c.waypoints.length ? names.join(" → ") : undefined;
@@ -101,7 +102,11 @@ const larger = link(t("viewLargerMap"), appLink(embed.appQuery), "embed-larger")
 links.append(larger);
 if (content.kind === "place")
   links.append(
-    link(t("directions"), appLink(directionsQuery(content.lngLat, content.name)), "embed-dir"),
+    link(
+      t("directions"),
+      appLink(directionsQuery(content.lngLat, content.name, content.approximate)),
+      "embed-dir",
+    ),
   );
 card.append(links);
 
@@ -164,23 +169,58 @@ function addRoute(map: MapLibreMap, shape: LngLat[]) {
   container.dataset.route = "drawn";
 }
 
-/** Where the camera starts: the link's view, else the place, the route or our countries. */
+const fromHash = viewFromHash(window.location.hash);
+
+/** Routes without a view are fitted once their markers are on the map, before the first frame. */
 function startCamera(c: EmbedContent) {
-  const fromHash = viewFromHash(window.location.hash);
   if (c.kind === "place") return { center: c.lngLat, zoom: fromHash?.zoom ?? 15 };
-  if (fromHash) return fromHash;
-  if (c.kind === "route") {
-    const [w, s, e, n] = bboxOf(c.shape.length >= 2 ? c.shape : c.waypoints.map((p) => p.lngLat));
-    return {
-      bounds: [
-        [w, s],
-        [e, n],
-      ] as [LngLat, LngLat],
-      // the card sits top left (right in Arabic), the attribution bottom right (the end markers stay clear of it)
-      fitBoundsOptions: { padding: { top: 70, bottom: 48, left: 30, right: 30 }, maxZoom: 16 },
-    };
-  }
-  return { bounds: regionBounds(), fitBoundsOptions: { padding: 10 } };
+  return fromHash ?? { bounds: regionBounds(), fitBoundsOptions: { padding: 10 } };
+}
+
+function fitRoute(
+  map: MapLibreMap,
+  route: Extract<EmbedContent, { kind: "route" }>,
+  start: HTMLElement,
+  end: HTMLElement,
+) {
+  // The line snaps to roads. The markers sit at the places the visitor chose.
+  const stops = route.waypoints.map((w) => w.lngLat);
+  const bounds = bboxOf([...route.shape, ...stops]);
+  const middle = (bounds[1] + bounds[3]) / 2;
+  const destination = stops.at(-1);
+  const pinAbove = destination && destination[1] >= middle;
+  const dotBelow = stops.slice(0, -1).some(([, lat]) => lat <= middle);
+  const credits = container.querySelector(".maplibregl-ctrl-attrib");
+  const zoom = container.querySelector(".maplibregl-ctrl-group");
+  const fit = () => {
+    const height = container.clientHeight;
+    const attribution = credits?.getBoundingClientRect();
+    const above = Math.ceil(card.getBoundingClientRect().bottom) + 6;
+    const below = (attribution?.height ? height - attribution.top : 34) + 6;
+    // The destination points down at its coordinate, the other markers are centred.
+    // Spending their full heights at both ends can hide one behind the other in a thumbnail.
+    const radius = start.offsetHeight / 2;
+    const top = above + (pinAbove ? end.offsetHeight : radius);
+    const bottom = below + (dotBelow ? radius : 0);
+    // In a short frame the zoom buttons reach below the card, on the left in Arabic.
+    const side = above < (zoom?.getBoundingClientRect().bottom ?? 0) ? 60 : 24;
+    const sides = direction === "rtl" ? { left: side, right: 24 } : { left: 24, right: side };
+    const padding =
+      height > top + bottom && container.clientWidth > sides.left + sides.right
+        ? { top, bottom, ...sides }
+        : 0;
+    map.fitBounds(bounds, { padding, maxZoom: 16, duration: 0 });
+  };
+  fit();
+  // Credits arrive with the basemap and can wrap. The host can also resize the frame.
+  map.once("load", fit);
+  map.on("resize", fit);
+  map.on("movestart", (event) => {
+    if (!event.originalEvent) return;
+    // Keep a view the visitor has picked by panning or zooming.
+    map.off("load", fit);
+    map.off("resize", fit);
+  });
 }
 
 async function start() {
@@ -193,7 +233,7 @@ async function start() {
   );
   let map: MapLibreMap;
   try {
-    map = new gl.Map({
+    map = createMap({
       container,
       ...startCamera(content),
       ...(ratio !== undefined ? { pixelRatio: ratio } : {}),
@@ -226,7 +266,7 @@ async function start() {
   syncPixelRatio(map, lite);
   if (lite) sharpenAtRest(map);
   const style = () =>
-    buildStyle({ dark: isDark(), base: "map", terrain: false, terrain3d: false, lite });
+    buildStyle({ dark: isDark(), base: "map", terrain: false, tilted: false, lite });
   map.setStyle(style());
   // on the inline end, opposite the card (the top left in Arabic)
   map.addControl(
@@ -268,18 +308,17 @@ async function start() {
       .setLngLat(content.lngLat)
       .addTo(map);
   } else if (content.kind === "route") {
+    root.classList.add("embed-route");
+    const start = markerElement("start");
+    const end = markerElement("pin end");
     const last = content.waypoints.length - 1;
     content.waypoints.forEach((w, i) => {
-      const element =
-        i === 0
-          ? markerElement("start")
-          : i === last
-            ? markerElement("pin end")
-            : markerElement("via", String(i));
+      const element = i === 0 ? start : i === last ? end : markerElement("via", String(i));
       new gl.Marker({ element, anchor: i === last ? "bottom" : "center" })
         .setLngLat(w.lngLat)
         .addTo(map);
     });
+    if (!fromHash) fitRoute(map, content, start, end);
     const shape = content.shape;
     map.on("style.load", () => addRoute(map, shape));
   }
@@ -287,7 +326,7 @@ async function start() {
   // the route is carried over to the new style
   restyle = () => map.setStyle(style(), { transformStyle: carryOverOverlays });
 
-  if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = map;
+  if (import.meta.env.DEV) window.__owmMap = map;
 }
 
 start().catch(() => showProblem(t("mapUnavailable")));

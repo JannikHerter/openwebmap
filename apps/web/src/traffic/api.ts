@@ -1,4 +1,4 @@
-import type { EventsResponse, SourcesResponse, TrafficSummaryResponse } from "@openwebmap/shared";
+import type { EventsResponse } from "@openwebmap/shared";
 import { encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import { cumulative, densify, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
@@ -123,7 +123,7 @@ function alongPieces(shape: LngLat[]): LngLat[][] {
  */
 export async function fetchEventsAlong(
   shape: Array<[number, number]>,
-  opts: { signal?: AbortSignal; activeOnly?: boolean; at?: number; withinM?: number } = {},
+  opts: { signal?: AbortSignal | undefined; activeOnly?: boolean; withinM?: number } = {},
 ): Promise<EventsResponse> {
   const parts = await Promise.all(
     alongPieces(shape).map(async (piece) => {
@@ -132,9 +132,6 @@ export async function fetchEventsAlong(
         within: String(opts.withinM ?? 100),
       });
       if (opts.activeOnly) params.set("active", "1");
-      // to the minute, so that trips planned for the same time share the HTTP cache
-      if (opts.at !== undefined)
-        params.set("at", new Date(Math.floor(opts.at / 60_000) * 60_000).toISOString());
       const res = await fetch(`${BASE}/events/along?${params}`, {
         signal: withTimeout(opts.signal),
       });
@@ -152,34 +149,4 @@ export async function fetchEventsAlong(
       return true;
     });
   return { type: "FeatureCollection", features };
-}
-
-/**
- * Roadworks and closures scheduled at `at` along a route. Throws if a piece can't be looked
- * up: an incomplete check must not read as "none".
- */
-export function fetchPlannedAlong(
-  shape: Array<[number, number]>,
-  at: number,
-  signal?: AbortSignal,
-): Promise<EventsResponse> {
-  return fetchEventsAlong(shape, { at, ...(signal ? { signal } : {}) });
-}
-
-export async function fetchSources(): Promise<SourcesResponse> {
-  const res = await fetch(`${BASE}/sources`, { signal: withTimeout() });
-  if (!res.ok) throw new Error(`traffic sources: HTTP ${res.status}`);
-  return (await res.json()) as SourcesResponse;
-}
-
-/** Counts of what is going on in a view and its main reports (the start screen's area card). */
-export async function fetchSummary(
-  bbox: [number, number, number, number],
-  center: [number, number],
-  signal?: AbortSignal,
-): Promise<TrafficSummaryResponse> {
-  const query = `bbox=${bbox.map((n) => n.toFixed(4)).join(",")}&center=${center.join(",")}`;
-  const res = await fetch(`${BASE}/summary?${query}`, { signal: withTimeout(signal) });
-  if (!res.ok) throw new Error(`traffic summary: HTTP ${res.status}`);
-  return (await res.json()) as TrafficSummaryResponse;
 }

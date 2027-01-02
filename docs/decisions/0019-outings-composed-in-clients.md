@@ -8,7 +8,8 @@ of a **Tour** (by public transport, on foot or by car), the Tour itself (on foot
 and the **Return** from its end, with one overall time (issue #114). Every part already has
 an API: Valhalla for the Tour and for car legs, the transit service for public transport.
 What is new is the timing between them: the Return is searched from the Tour's estimated end
-(DIN 33466 from the elevation profile), the last Return that still gets home is shown, and
+(DIN 33466 for walks with heights, or the longer route time at a personal walking speed),
+the last Return that still gets home is shown, and
 after an Approach by car the Return goes back to the parked car first.
 
 Options looked at:

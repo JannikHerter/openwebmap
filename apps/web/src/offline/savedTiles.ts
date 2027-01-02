@@ -8,8 +8,7 @@ import { rangeKey } from "./ranges.ts";
  * service worker (public/sw.js) answers with a single version per archive, as byte ranges of two
  * don't fit together, but areas are saved months apart. So the others are read here, each version
  * with an index of its own: tiles of two versions go next to each other, only the parts of one
- * tile must be of the same. They stay on screen when the connection returns, until a reload.
- * A connection that hangs without failing doesn't get here.
+ * tile must be of the same. When the connection returns, savedMap.ts reopens the live archive.
  */
 
 /** The areas' copies of one byte range, from the area saved last to the first. */

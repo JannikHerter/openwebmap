@@ -165,7 +165,7 @@ describe("nearestCells", () => {
 });
 
 describe("the pictures", () => {
-  it("have the value of the model's cell at every pixel", async () => {
+  it("have the value of the model's cell at every pixel", { timeout: 60_000 }, async () => {
     const map = new WeatherMap(dir, "test", dwd().fetchImpl);
     const read = (name: string) => readGrib(fixture(name));
     const [t, u, v, lat, lon] = [

@@ -121,7 +121,7 @@ interface LocateEdge {
 const EDGE_ATTRIBUTES = [
   "edge.id",
   "edge.way_id",
-  "edge.length",
+  "edge.length", // Also returns source_percent_along and target_percent_along on partial edges.
   "edge.speed",
   "edge.speed_limit",
   "edge.road_class",
@@ -130,13 +130,7 @@ const EDGE_ATTRIBUTES = [
   "edge.end_shape_index",
   "shape",
 ];
-const TRACED_ATTRIBUTES = [
-  ...EDGE_ATTRIBUTES,
-  "edge.names",
-  "edge.source_percent_along",
-  "edge.target_percent_along",
-  "edge.traversability",
-];
+const TRACED_ATTRIBUTES = [...EDGE_ATTRIBUTES, "edge.names", "edge.traversability"];
 
 export class ValhallaClient {
   readonly baseUrl: string;
@@ -298,6 +292,22 @@ export function connectedParts(match: MatchResult, joinM = 30): Position[][] {
   }
   if (current.length >= 2) parts.push(current);
   return parts.length ? parts : [match.shape];
+}
+
+export const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
+
+/**
+ * Whether a closure on `edges` is one of a slip road (`TrafficEvent.rampOnly`): more than half of
+ * its length. Few feeds say so, and a line drawn for a ramp may begin on the road it leaves.
+ */
+export function mostlyRamps(edges: readonly MatchedEdge[]): boolean {
+  let ramps = 0;
+  let total = 0;
+  for (const e of edges) {
+    total += e.lengthM;
+    if (isRamp(e)) ramps += e.lengthM;
+  }
+  return ramps > total / 2;
 }
 
 /** The stretches of `edges` (some of the match's), as `TrafficEvent.closedRoads` has them. */

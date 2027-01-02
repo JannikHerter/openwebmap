@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE_OPTIONS } from "../directions/valhalla.ts";
 import { TooManyRequests } from "../lib/http.ts";
+import type { Place } from "../search/photon.ts";
+import { fetchBoard, parseTripStops } from "./board.ts";
 // Real MOTIS 2.11 responses (2026-11-20), trimmed: 3 itineraries / 8 stop times each.
 import amsterdam from "./fixtures/plan-amsterdam-utrecht.json";
 import koeln from "./fixtures/plan-koeln-duesseldorf.json";
@@ -18,7 +20,6 @@ import {
   parseDepartures,
   parseLeg,
   parsePlan,
-  parseTripStops,
   planTransit,
   planUrl,
   platformOf,
@@ -479,8 +480,53 @@ describe("line badge text colour", () => {
   });
 });
 
+describe("fetchBoard", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("only looks further at railway stations missing trains and keeps the local board on failure", async () => {
+    const stop: Place = {
+      id: "stop",
+      name: "Central",
+      lngLat: [2, 48],
+      category: "amenity=station",
+    };
+    const query = { arrivals: false, n: 60 };
+    const radii: string[] = [];
+    let local = departuresKoeln.stopTimes;
+    vi.stubGlobal("fetch", async (url: string) => {
+      const radius = new URL(url, "http://x").searchParams.get("radius") ?? "";
+      radii.push(radius);
+      return radius === "150"
+        ? Response.json({ stopTimes: local })
+        : new Response("", { status: 503 });
+    });
+    await fetchBoard(stop, query);
+    local = local.filter((d) => d.mode === "TRAM");
+    await fetchBoard({ ...stop, category: "highway=bus_stop" }, query);
+    await fetchBoard({ ...stop, category: "railway=stop" }, query);
+    await fetchBoard(stop, { ...query, kind: "tram" });
+    expect(radii).toEqual(["150", "150", "150", "150"]);
+    expect((await fetchBoard(stop, query)).rows).toHaveLength(3);
+    expect(radii.at(-1)).toBe("250");
+  });
+});
+
 describe("planTransit", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it("does not ask for all modes when the exclusions leave no regional service", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const plan = await planTransit({
+      from: [6.9583, 50.943],
+      to: [6.7942, 51.2199],
+      arriveBy: false,
+      regionalOnly: true,
+      excludedModes: ["train", "subway", "tram", "bus", "ferry", "cable"],
+    });
+    expect(plan.itineraries).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
   it("keeps the long walks of a retried plan on every page after it", async () => {
     const asked: URL[] = [];
@@ -494,6 +540,7 @@ describe("planTransit", () => {
       from: [6.9583, 50.943] as [number, number],
       to: [6.7942, 51.2199] as [number, number],
       arriveBy: false,
+      ...optionsQuery({ ...DEFAULT_ROUTE_OPTIONS, excludedModes: ["bus"] }),
     };
     const first = await planTransit(trip);
     expect(asked).toHaveLength(2);
@@ -506,6 +553,10 @@ describe("planTransit", () => {
     await planTransit({ ...trip, cursor: second.laterCursor as string });
     expect(asked.at(-1)?.searchParams.get("maxPreTransitTime")).toBe("2700");
     expect(asked.at(-1)?.searchParams.get("pageCursor")).toMatch(/^LATER\|/);
+    for (const url of asked) {
+      expect(url.searchParams.get("transitModes")).toContain("REGIONAL_RAIL");
+      expect(url.searchParams.get("transitModes")).not.toMatch(/BUS|COACH/);
+    }
   });
 
   it("keeps the walk of the first answer when the retry with long walks fails", async () => {

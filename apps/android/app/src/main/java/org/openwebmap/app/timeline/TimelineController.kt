@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.core.timeline.TimelinePoint
 import org.openwebmap.app.data.Settings
@@ -90,30 +91,20 @@ class TimelineController(private val context: Context, private val settings: Set
         _recording.value = on
     }
 
-    /**
-     * The span last deleted, up to when it was: positions of it taken before the deletion that
-     * reach the store only after it (a batch on its way) are not stored, so they don't come back.
-     */
-    @Volatile
-    private var deleted: LongRange? = null
-
     internal fun store(points: List<TimelinePoint>) {
-        val gone = deleted
-        positions.add(if (gone == null) points else points.filter { it.timeMs !in gone })
-        _changes.value++
+        positions.add(points)
+        _changes.update { it + 1 }
     }
 
     /** Positions deleted (a day, everything): the day on the screen is computed again. */
     fun deleteBetween(fromMs: Long, toMs: Long) {
-        deleted = fromMs until minOf(toMs, System.currentTimeMillis())
         positions.deleteBetween(fromMs, toMs)
-        _changes.value++
+        _changes.update { it + 1 }
     }
 
     fun deleteAll() {
-        deleted = Long.MIN_VALUE until System.currentTimeMillis()
         positions.deleteAll()
-        _changes.value++
+        _changes.update { it + 1 }
     }
 }
 

@@ -98,7 +98,9 @@ it("checks only with consent on a suitable connection, then skips archives that 
 
 it("doesn't stage replacements without space for both generations", async () => {
   const { space, save } = setup();
-  space.usage = space.quota - 1000;
+  // Beyond the 200 MiB reserve, room for both maps' tiles and only one copy
+  // of the app, fonts and icons. Each staged area needs its own copy.
+  space.usage = space.quota - 209 * 1024 ** 2;
   await run();
   expect(save).not.toHaveBeenCalled();
 });

@@ -111,11 +111,11 @@ describe("fetchEventsAlong", () => {
       6.9 + i * 0.0003,
       50.9,
     ]);
-    await fetchEventsAlong(line, { at: Date.parse("2026-12-01T08:00:30Z") });
+    await fetchEventsAlong(line);
     expect(urls).toHaveLength(1);
     const url = new URL(urls[0] ?? "", "http://x");
     // a straight line simplifies to its two ends
     expect(decodePolyline(url.searchParams.get("line") ?? "", 5)).toHaveLength(2);
-    expect(url.searchParams.get("at")).toBe("2026-12-01T08:00:00.000Z");
+    expect(url.searchParams.has("at")).toBe(false);
   });
 });

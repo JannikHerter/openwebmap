@@ -31,8 +31,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
+import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
+import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
@@ -249,6 +251,33 @@ class RouterTest {
     }
 
     @Test
+    fun `a stop is never put on a ferry line, nor on a road of another country far away`() = runTest {
+        val gdansk = LngLat(18.646, 54.352)
+        val border = LngLat(19.9, 54.35)
+        val kaliningrad = LngLat(20.45, 54.71)
+        val line = encodePolyline(listOf(gdansk, border), 6)
+        http.on("/api/route/route") {
+            ok("""{"trip":{"summary":{"length":90,"time":4000},"legs":[{"shape":"$line","maneuvers":[{"type":1,"begin_shape_index":0,"length":90,"time":4000}]}]}}""")
+        }
+        suspend fun to(end: LngLat, underway: Boolean = false) =
+            router.liveRoute(listOf(gdansk, end), TravelMode.CAR, RouteOptions(), "live-1", underway = underway)
+        fun filters() = http.to("/api/route/route").first().json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"].toString() }
+        try {
+            to(kaliningrad)
+            fail("a route that ends 50 km before Kaliningrad")
+        } catch (e: RoutingException) {
+            assertTrue(e.noRoute)
+        }
+        assertEquals(List(2) { """{"exclude_ferry":true}""" }, filters())
+        // in our countries it is a hut, and the nearest road the right answer
+        to(LngLat(20.2, 54.2))
+        // on the way the first point can be on a ferry
+        http.requests.clear()
+        to(border, underway = true)
+        assertEquals(listOf("{}", """{"exclude_ferry":true}"""), filters())
+    }
+
+    @Test
     fun `native alternatives share five motorway match slots and stay in route order`() = runTest {
         val points = (0..2).map { LngLat(0.0, it.toDouble()) }
         val shape = encodePolyline(points, 6)
@@ -295,6 +324,27 @@ class RouterTest {
         assertTrue(route.speedIncomplete)
         assertNull(route.baselineTimeS)
         assertEquals(listOf(4000.0, 2224.0), route.maneuvers.map { it.timeS })
+    }
+
+    @Test
+    fun `a failed motorway match leaves no fastest route and cannot break a distance tie`() = runTest {
+        val points = listOf(LngLat(7.0, 51.0), LngLat(7.2, 51.0))
+        val shape = encodePolyline(points, 6)
+        fun trip(time: Int, motorway: Boolean) = """{"summary":{"length":14,"time":$time,"has_highway":$motorway},
+            "legs":[{"shape":"$shape","maneuvers":[{"type":1,"begin_shape_index":0,"length":14,"time":$time}]}]}"""
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[]}""") }
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 90.0))
+        for (primary in listOf(false, true)) {
+            http.on("/api/route/route") {
+                ok("""{"trip":${trip(1300, primary)},"alternates":[{"trip":${trip(1200, !primary)}}]}""")
+            }
+            val routes = router.routes(points, TravelMode.CAR, options)
+            assertEquals(listOf(primary, !primary), routes.map { it.speedIncomplete })
+            assertNull(routes.fastestRouteIndex())
+            assertEquals(0, routes.shortestRouteIndex())
+            assertNull(routes.alternativeBaselineS(0))
+            assertEquals(routes[1].timeS, routes.alternativeBaselineS(1))
+        }
     }
 
     // ---- routes ----
@@ -572,6 +622,7 @@ class RouterTest {
         assertEquals(100L, testScheduler.currentTime)
         assertEquals(450.0, route.baselineTimeS)
         assertEquals(2, routeRequests().size)
+        val offFerries = """"search_filter":{"exclude_ferry":true}"""
         val (live, baseline) = routeRequests()
         assertEquals("true", live.json["admin_crossings"].text)
         assertNull(baseline.json["admin_crossings"])
@@ -588,7 +639,7 @@ class RouterTest {
             assertEquals("""{"type":0}""", json["date_time"].toString())
             assertEquals("""{"units":"kilometers","language":"en-US"}""", json["directions_options"].toString())
             assertEquals(
-                """[{"lon":6.9183,"lat":50.9512,"type":"break"},{"lon":6.9805,"lat":50.9423,"type":"break"}]""",
+                """[{"lon":6.9183,"lat":50.9512,"type":"break",$offFerries},{"lon":6.9805,"lat":50.9423,"type":"break",$offFerries}]""",
                 json["locations"].toString(),
             )
             assertEquals("0.5", json.at("costing_options", "auto", "use_tolls").text)
@@ -1269,6 +1320,32 @@ class RouterTest {
     }
 
     @Test
+    fun `a slower choice counts only traffic on its own roads`() = runTest {
+        val main = routeFixture("route/koeln-car.json").copy(timeS = 1_200.0, baselineTimeS = 1_080.0)
+        val other = main.copy(id = "r1", timeS = 1_500.0, shape = listOf(dom, messe), baselineTimeS = null)
+        var usual = 1_500
+        val trace = "/api/route/trace_route"
+        http.on(trace) { ok("""{"trip":{"summary":{"time":$usual}}}""") }
+        suspend fun compare(choice: Route) = router.alternativeWithoutTrafficS(listOf(main, choice), 1, RouteOptions())
+        assertNull(compare(other.copy(speedIncomplete = true)))
+        assertNull(compare(other.copy(trafficIncomplete = true)))
+        assertTrue(http.to(trace).isEmpty())
+        assertEquals(1_500.0, compare(other))
+        val asked = http.to(trace).single()
+        assertFalse(asked.live)
+        assertEquals(dom, decodePolyline(asked.json["encoded_polyline"].text!!, 6).first())
+        usual = 1_320
+        assertEquals(1_320.0, compare(other))
+        // Only a fastest alternative counts a detour from the usual way as well.
+        val fastest = other.copy(timeS = 1_140.0)
+        assertEquals(1_080.0, compare(fastest))
+        usual = 900
+        assertEquals(900.0, compare(fastest))
+        http.on(trace) { ok("""{"trip":{"summary":{"time":30}},"alternates":[{}]}""") }
+        assertNull(compare(other))
+    }
+
+    @Test
     fun `a delay under a minute is not worth saying`() {
         val route = routeFixture("route/koeln-car.json")
         assertNull(route.trafficDelayS)
@@ -1326,15 +1403,17 @@ class RouterTest {
     }
 
     @Test
-    fun `a truck goes with its height and weight, within what a road sign can say`() {
-        val truck = costingOptions(TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK, truckHeightM = 3.8, truckWeightT = 90.0, eco = true), live = true)
+    fun `a truck needs valid dimensions before asking for a route`() = runTest {
+        val options = RouteOptions(vehicle = Vehicle.TRUCK, truckHeightM = 3.8, truckWeightT = 60.0, eco = true)
+        val truck = costingOptions(TravelMode.CAR, options, live = true)
         assertEquals("3.8", truck.at("truck", "height").text)
         assertEquals("60.0", truck.at("truck", "weight").text)
         // fuel-saving is for cars: a truck has its own speed
         assertNull(truck.at("truck", "top_speed"))
-        val low = costingOptions(TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK, truckHeightM = 0.5, truckWeightT = 1.0), live = true)
-        assertEquals("1.5", low.at("truck", "height").text)
-        assertEquals("2.0", low.at("truck", "weight").text)
+        for (invalid in listOf(options.copy(truckHeightM = null), options.copy(truckWeightT = 90.0))) {
+            failure { router.routes(listOf(berlinHbf, potsdamHbf), TravelMode.CAR, invalid) }
+        }
+        assertTrue(http.requests.isEmpty())
         assertNull(costingOptions(TravelMode.CAR, RouteOptions(truckHeightM = 3.0), live = true).at("auto", "height"))
     }
 
@@ -1347,11 +1426,11 @@ class RouterTest {
         get() = json["locations"]!!.jsonArray.mapIndexedNotNull { i, at ->
             val filter = at.jsonObject["search_filter"]?.toString()
             if (at.jsonObject["radius"] == null) {
-                assertNull(filter)
+                assertEquals("""{"exclude_ferry":true}""", filter)
                 return@mapIndexedNotNull null
             }
             assertEquals("150", at.jsonObject["radius"].text)
-            assertEquals("""{"exclude_tunnel":true,"exclude_ramp":true,"max_road_class":"primary"}""", filter)
+            assertEquals("""{"exclude_ferry":true,"exclude_tunnel":true,"exclude_ramp":true,"max_road_class":"primary"}""", filter)
             i
         }
     private val Request.timed get() = json["date_time"] != null
@@ -1503,6 +1582,64 @@ class RouterTest {
     }
 
     @Test
+    fun `a wheelchair walk can leave beside the steps but cannot move the trip or hide a warning`() = runTest {
+        val options = RouteOptions(wheelchair = true)
+        val start = dom.copy(lat = dom.lat - 0.00003)
+        val lift = dom.copy(lat = dom.lat - 0.00004)
+        fun walk(from: LngLat, type: Int, to: LngLat = rheinpark): HttpResponse {
+            val shape = JsonPrimitive(encodePolyline(listOf(from, hauptbahnhof, to), 6))
+            return ok("""{"trip":{"summary":{"length":2,"time":1800},"legs":[{"shape":$shape,"maneuvers":[
+                {"type":$type,"instruction":"Change floors.","begin_shape_index":0,"end_shape_index":1},
+                {"type":8,"instruction":"Continue.","begin_shape_index":1,"end_shape_index":2},
+                {"type":4,"instruction":"Arrive.","begin_shape_index":2,"end_shape_index":2}]}]}}""")
+        }
+        val steps = walk(start, 40)
+        var excluded = error(442)
+        var nearby = walk(lift, 39)
+        http.on("/api/route/route") { request ->
+            when {
+                request.json["locations"]!!.jsonArray.any { "radius" in it.jsonObject } -> nearby
+                "exclude_locations" in request.json -> excluded
+                else -> steps
+            }
+        }
+        suspend fun route(): Route {
+            http.requests.clear()
+            return router.routes(listOf(dom, rheinpark), TravelMode.WALK, options, findMore = { true }).single()
+        }
+        val found = route()
+        assertFalse(hasSteps(found))
+        assertEquals(listOf(0), found.wheelchairEnds)
+        val (first, again, retry) = routeRequests().map { it.json }
+        assertEquals(3, routeRequests().size)
+        assertEquals(first["locations"], again["locations"])
+        val stops = first["locations"]!!.jsonArray
+        assertEquals(JsonObject(stops.first().jsonObject + ("radius" to JsonPrimitive(5))), retry["locations"]!!.jsonArray.first())
+        assertEquals(stops.last(), retry["locations"]!!.jsonArray.last())
+        assertEquals(again["exclude_locations"], retry["exclude_locations"])
+        assertEquals("wheelchair", retry.at("costing_options", "pedestrian", "type").text)
+        assertEquals(0.0, retry.at("costing_options", "pedestrian", "elevator_penalty")!!.jsonPrimitive.double, 0.0)
+
+        val refusedPaths = listOf(
+            walk(lift, 41),
+            walk(start.copy(lat = start.lat - 0.00003), 39), // near the old start but over 5 m from the pin
+            walk(dom.copy(lat = dom.lat + 0.00003), 39), // near the pin but over 5 m from the old start
+            walk(lift, 39, messe),
+            ok(straight(listOf(lift, rheinpark))),
+        )
+        for (refused in refusedPaths) {
+            nearby = refused
+            val original = route()
+            assertTrue(hasSteps(original))
+            assertTrue(original.wheelchairEnds.isEmpty())
+            assertEquals(start.lat, original.shape.first().lat, 0.000001)
+        }
+        excluded = HttpResponse(503, "{}")
+        assertTrue(hasSteps(route()))
+        assertEquals(2, routeRequests().size)
+    }
+
+    @Test
     fun `place time asks only for the chosen mode and never retries through a closure`() = runTest {
         http.on("/api/route/route") { ok(straight(listOf(dom, rheinpark))) }
         assertEquals(450.0, router.placeDuration(dom, rheinpark, TravelMode.CAR, RouteOptions()))
@@ -1535,7 +1672,7 @@ class RouterTest {
         val times = router.modeDurations(listOf(dom, rheinpark), RouteOptions(), skip = TravelMode.CAR)
         assertEquals(setOf(TravelMode.BIKE, TravelMode.WALK), times.keys)
         assertNull(times[TravelMode.BIKE])
-        assertEquals(fixtureJson("route/koeln-walk-de.json").at("trip", "summary", "time").text!!.toDouble(), times[TravelMode.WALK]!!, 0.0)
+        assertEquals(fixtureJson("route/koeln-walk-de.json").at("trip", "summary", "time").text!!.toDouble(), times[TravelMode.WALK]!!.seconds, 0.0)
         assertEquals(2, routeRequests().size)
         assertTrue(routeRequests().all { it.json["directions_type"].text == "none" })
         assertTrue(routeRequests().none { it.background })
@@ -1560,19 +1697,32 @@ class RouterTest {
     }
 
     @Test
+    fun `the mode tabs compare each leg with the stop requested even without turns`() = runTest {
+        val stops = listOf(dom, rheinpark, messe)
+        http.on("/api/route/route") { request ->
+            val gap = if (request.json["costing"].text == "auto") 0.003 else 0.001
+            ok(straight(listOf(dom, LngLat(rheinpark.lon, rheinpark.lat + gap), messe)))
+        }
+        val times = router.modeDurations(stops, RouteOptions(), skip = TravelMode.WALK)
+        assertEquals(ModeTime(450.0, listOf(1)), times[TravelMode.CAR])
+        assertEquals(ModeTime(450.0), times[TravelMode.BIKE])
+        assertEquals(2, routeRequests().size)
+    }
+
+    @Test
     fun `a failed walk and a drive are reported while the bike is still routing`() = runTest {
         val bike = CompletableDeferred<Unit>()
         http.on("/api/route/route") { request ->
             when (request.json["costing"].text) {
                 "bicycle" -> {
                     bike.await()
-                    ok(withTripTime(summary, 914.5))
+                    ok(withTripTime(straight(listOf(dom, rheinpark)), 914.5))
                 }
                 "pedestrian" -> error(154)
                 else -> ok(straight(listOf(dom, rheinpark)))
             }
         }
-        val seen = mutableListOf<Pair<TravelMode, Double?>>()
+        val seen = mutableListOf<Pair<TravelMode, ModeTime?>>()
         val trip = launch {
             val times = router.modeDurations(listOf(dom, rheinpark), RouteOptions(), skip = null) { mode, time ->
                 seen += mode to time
@@ -1580,11 +1730,11 @@ class RouterTest {
             assertEquals(times, seen.toMap())
         }
         runCurrent()
-        assertEquals(mapOf(TravelMode.CAR to 450.0, TravelMode.WALK to null), seen.toMap())
+        assertEquals(mapOf(TravelMode.CAR to ModeTime(450.0), TravelMode.WALK to null), seen.toMap())
         assertEquals(3, routeRequests().size)
         bike.complete(Unit)
         trip.join()
-        assertEquals(TravelMode.BIKE to 914.5, seen.last())
+        assertEquals(TravelMode.BIKE to ModeTime(914.5), seen.last())
         assertEquals(3, seen.size)
     }
 
@@ -1600,7 +1750,7 @@ class RouterTest {
         assertNotNull(times[TravelMode.CAR])
         assertEquals("none", bike.single().json["directions_type"].text)
         assertEquals("21.0", bike.single().json.at("costing_options", "bicycle", "cycling_speed").text)
-        assertEquals(450.0, times[TravelMode.BIKE])
+        assertEquals(450.0, times[TravelMode.BIKE]?.seconds)
     }
 
     @Test
@@ -1626,6 +1776,31 @@ class RouterTest {
         calls = 0
         assertEquals(3, router.routes(listOf(dom, rheinpark), TravelMode.WALK, RouteOptions()).size)
         assertEquals(1, routeRequests().size)
+    }
+
+    @Test
+    fun `optimising to an inaccessible destination uses a nearby road only there and keeps the place`() = runTest {
+        val stops = listOf(suedtiroler, LngLat(16.36, 48.215), westbahnhof, stephansdom)
+        answerNoPath { 3 in it.nearby }
+        http.on("/api/route/optimized_route") {
+            if (3 !in it.nearby) error(442)
+            else ok("""{"trip":{"locations":[{"original_index":0},{"original_index":2},{"original_index":1},{"original_index":3}]}}""")
+        }
+        assertEquals(listOf(0, 2, 1, 3), router.optimizeStopOrder(stops, TravelMode.CAR, RouteOptions()))
+        val asked = http.to("/api/route/optimized_route")
+        assertEquals(listOf(emptyList(), listOf(3)), asked.map { it.nearby })
+        val destination = asked.last().json["locations"]!!.jsonArray.last().jsonObject
+        assertEquals(stephansdom, LngLat(destination["lon"]!!.jsonPrimitive.double, destination["lat"]!!.jsonPrimitive.double))
+        assertTrue(routeRequests().all { !it.timed && !it.live })
+    }
+
+    @Test
+    fun `optimisation leaves a temporarily closed stop alone`() = runTest {
+        answerNoPath { !it.timed && !it.live }
+        http.on("/api/route/optimized_route") { error(442) }
+        failure { router.optimizeStopOrder(listOf(ehrenfeld, dom, messe, rheinpark), TravelMode.CAR, RouteOptions()) }
+        assertTrue(http.to("/api/route/optimized_route").single().nearby.isEmpty())
+        assertTrue(routeRequests().single().nearby.isEmpty())
     }
 
     @Test
@@ -1708,9 +1883,14 @@ class RouterTest {
             }
         }
         val options = RouteOptions(avoidTolls = true)
-        val times = router.laterDepartures(listOf(ehrenfeld, dom, messe), options, ten, nearby = listOf(2))
+        val times = laterDepartureTimes(ten).associateWith { at ->
+            router.departureDuration(listOf(ehrenfeld, dom, messe), options, at, nearby = listOf(2))
+        }
         assertEquals(listOf(ten + 1_800_000, ten + 3_600_000, ten + 7_200_000), times.keys.toList())
-        assertEquals(listOf(450.0, null, 520.0), times.values.toList())
+        assertEquals(
+            listOf(DepartureEstimate.Duration(450.0), DepartureEstimate.Unavailable, DepartureEstimate.Duration(520.0)),
+            times.values.toList(),
+        )
         assertEquals(3, http.requests.size)
         for (request in routeRequests()) {
             assertEquals(3, request.json["locations"]!!.jsonArray.size)
@@ -1721,6 +1901,17 @@ class RouterTest {
             assertEquals("none", request.json["directions_type"].text)
             assertNull(request.json["alternates"])
         }
+    }
+
+    @Test
+    fun `a timed out departure can be retried and cancelling the comparison still cancels it`() = runTest {
+        val points = listOf(ehrenfeld, messe)
+        http.on("/api/route/route") { awaitCancellation() }
+        assertEquals(DepartureEstimate.Failed, router.departureDuration(points, RouteOptions(), ten))
+        http.on("/api/route/route") { throw CancellationException("server changed") }
+        val failure = runCatching { router.departureDuration(points, RouteOptions(), ten) }.exceptionOrNull()
+        assertEquals("server changed", (failure as? CancellationException)?.message)
+        assertEquals(2, http.requests.size)
     }
 
     @Test
@@ -1827,14 +2018,77 @@ class RouterTest {
     }
 
     /** A closure scheduled on the first route's shape (points 10 to 14), one the router applies then. */
-    private fun closureOnRoute(routable: Boolean = true, id: String = "w1"): String {
+    private fun closureOnRoute(routable: Boolean = true, id: String = "w1", against: Boolean = false): String {
         val shape = routeFixture("route/koeln-car.json").shape.subList(10, 15)
-        val coords = shape.joinToString(",") { "[${it.lon},${it.lat}]" }
+        val roads = if (against) listOf(shape, shape.reversed()).map { encodePolyline(it, 6).replace("\\", "\\\\") } else emptyList()
+        // (and the line 20 m off the road)
+        val coords = (if (against) shape.reversed().map { LngLat(it.lon, it.lat + 0.0002) } else shape).joinToString(",") { "[${it.lon},${it.lat}]" }
         return """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$coords]},""" +
-            """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"blocking":true,"routable":$routable}}]}"""
+            """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"startsAt":"2026-12-10T07:00:00Z","blocking":true,"routable":$routable,"closedRoads":[${roads.joinToString { "\"$it\"" }}]}}]}"""
     }
 
     private val trafficRouter = Router(http, { "en-US" }, TrafficApi(http)) { "" }
+
+    @Test
+    fun `checks the second leg after a stay and again after a detour for departure and arrival plans`() = runTest {
+        val stops = listOf(LngLat(7.0, 51.0), LngLat(7.1, 51.0), LngLat(7.2, 51.0))
+        fun site(lon: Double, from: String, to: String) =
+            """{"geometry":{"type":"Point","coordinates":[$lon,51]},"properties":{"id":"$lon","kind":"closure","routable":true,"active":false,"startsAt":"2026-12-10T${from}:00Z","endsAt":"2026-12-10T${to}:00Z"}}"""
+        http.on("/api/route/route") { request ->
+            val second = if (request.json["exclude_locations"] == null) 1200 else 1800
+            val legs = listOf(600, second).mapIndexed { i, time ->
+                val shape = JsonPrimitive(encodePolyline(stops.subList(i, i + 2), 6))
+                """{"summary":{"length":7,"time":$time},"shape":$shape,"maneuvers":[]}"""
+            }
+            ok("""{"trip":{"summary":{"length":14,"time":${600 + second}},"legs":[${legs.joinToString()}]}}""")
+        }
+        for (arriveBy in listOf(false, true)) {
+            http.requests.clear()
+            http.on("/api/traffic/v1/events/along") {
+                // 09:00 + 10 min driving + 60 min at the stop. Halfway along leg two at 10:20.
+                val expired = site(7.14, "08:00", "10:11")
+                val first = site(7.15, "10:19", "10:21")
+                // Three quarters along at 10:25. The detour moves that to 10:32:30 or 10:22:30.
+                val next = if (arriveBy) site(7.175, "10:22", "10:23") else site(7.175, "10:32", "10:33")
+                ok("""{"features":[$expired,$first,$next]}""")
+            }
+            val route = trafficRouter.preview(
+                stops, TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(if (arriveBy) ten + 90 * 60_000 else ten, arriveBy),
+                visits = listOf(null, Visit(stayMin = 60), null),
+            ).routes.single()
+            assertEquals(listOf(emptyList(), listOf(7.15), listOf(7.15, 7.175)), routeRequests().map { r ->
+                r.json["exclude_locations"]?.jsonArray.orEmpty().map { it.jsonObject["lon"]!!.jsonPrimitive.double }
+            })
+            assertEquals(2, route.plannedAvoided)
+            assertEquals(if (arriveBy) ten - 600_000 else ten, route.departAt)
+        }
+    }
+
+    @Test
+    fun `a detour does not come back onto the closure from its other end`() = runTest {
+        // the web app's test: the stop is on the closed road, the way round reaches it from the east
+        val stops = listOf(LngLat(7.0, 51.0), LngLat(7.05, 51.0))
+        val round = listOf(stops[0], LngLat(7.0, 51.01), LngLat(7.09, 51.01), LngLat(7.09, 51.0), stops[1])
+        val closed = listOf(LngLat(7.02, 51.0), LngLat(7.08, 51.0))
+        val roads = listOf(closed, closed.reversed()).joinToString { JsonPrimitive(encodePolyline(it, 6)).toString() }
+        http.on("/api/traffic/v1/events/along") {
+            ok(
+                """{"features":[{"geometry":{"type":"LineString","coordinates":[[7.02,51],[7.08,51]]},""" +
+                    """"properties":{"id":"both","kind":"closure","active":true,"routable":true,"closedRoads":[$roads]}}]}""",
+            )
+        }
+        http.on("/api/route/route") { r ->
+            val spots = r.json["exclude_locations"]?.jsonArray.orEmpty().size
+            if (spots > 3) return@on error(442)
+            val shape = JsonPrimitive(encodePolyline(if (spots > 0) round else stops, 6))
+            ok("""{"trip":{"summary":{"length":7,"time":600},"legs":[{"summary":{"length":7,"time":600},"shape":$shape,"maneuvers":[]}]}}""")
+        }
+        val route = trafficRouter.routes(stops, TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
+        assertEquals(listOf(emptyList(), List(3) { "90" }, List(3) { "90" } + List(3) { "270" }), routeRequests().take(3).map { r ->
+            r.json["exclude_locations"]?.jsonArray.orEmpty().map { it.jsonObject["heading"].text }
+        })
+        assertTrue(route.plannedImpossible)
+    }
 
     @Test
     fun `routing around planned closures leaves out the spots of the closures on the way, in their direction`() = runTest {
@@ -1842,9 +2096,9 @@ class RouterTest {
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute()) }
         val route = trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
 
-        // the schedule of that time, not what is in force now
+        // All schedules, including closures starting after departure.
         val asked = http.to("/api/traffic/v1/events/along").first()
-        assertEquals("2026-12-10T09:00:00Z", asked.param("at"))
+        assertNull(asked.param("at"))
         assertNull(asked.param("active"))
         assertEquals(2, http.to("/api/traffic/v1/events/along").size)
         assertEquals(2, routeRequests().size)
@@ -1854,6 +2108,17 @@ class RouterTest {
         assertTrue(excluded.all { (it as kotlinx.serialization.json.JsonObject)["heading_tolerance"].text == "45" })
         assertEquals(1, route.plannedAvoided)
         assertFalse(route.plannedImpossible)
+        // a two-way road's closure can be drawn against the drive, beside the road: the spots are on it
+        http.requests.clear()
+        http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(against = true)) }
+        trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten))
+        val driven = LineIndex(routeFixture("route/koeln-car.json").shape.subList(10, 15))
+        val spots = routeRequests().last().json["exclude_locations"]!!.jsonArray.map { it as kotlinx.serialization.json.JsonObject }
+        assertEquals(3, spots.size)
+        for (spot in spots) {
+            val on = driven.near(LngLat(spot["lon"].text!!.toDouble(), spot["lat"].text!!.toDouble()), 1.0)!!
+            assertEquals(bearingDeg(driven.shape[on.index], driven.shape[on.index + 1]), spot["heading"].text!!.toDouble(), 1.0)
+        }
         // a report the router doesn't apply is nothing to route around
         http.requests.clear()
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(routable = false)) }
@@ -1876,7 +2141,7 @@ class RouterTest {
         ) { ready = it.single() }.single()
         assertEquals(listOf(0, 3, 6), routeRequests().map(::spots))
         assertTrue(routeRequests().all { it.json.at("date_time", "type").text == "2" && !it.live })
-        assertEquals(listOf("08:40", "08:37", "08:34"), http.to(along).map { it.param("at")?.substring(11, 16) })
+        assertEquals(3, http.to(along).size)
         assertEquals(ten - 1_560_000, ready.departAt)
         assertEquals(2, ready.plannedAvoided)
         assertEquals(routeFixture("route/koeln-car.json").maneuvers, ready.maneuvers)
@@ -1991,7 +2256,7 @@ class RouterTest {
 
         val opened = router.preview(points, TravelMode.BIKE, options, bikeTab = bike)
         assertEquals(2, routeRequests().size)
-        assertEquals(times[TravelMode.BIKE], opened.routes.single().timeS)
+        assertEquals(times[TravelMode.BIKE]?.seconds, opened.routes.single().timeS)
         assertEquals(listOf("B55"), opened.routes.single().via)
         assertEquals(1, traceRequests().size)
         assertFalse(opened.reusable)
@@ -2032,7 +2297,7 @@ class RouterTest {
         open(ok(summary))
         open(ok(broken.toString()))
         open(HttpResponse(200, ride, local = true))
-        open(PhoneRouteResponse(ok(ride), trace = { null }) { error("the phone has no names for the server's ride") })
+        open(PhoneRouteResponse(ok(ride), graph = PhoneGraph("region") { null }) { error("the phone has no names for the server's ride") })
         open(HttpResponse(503, "{}"))
     }
 
@@ -2201,8 +2466,6 @@ class RouterTest {
         assertEquals(2, route.via.size)
     }
 
-    // ---- no route ----
-
     // ---- heights along the way ----
 
     @Test
@@ -2234,12 +2497,26 @@ class RouterTest {
     }
 
     @Test
+    fun `partial elevation intervals end at the stop and at the trip distance`() {
+        val leg = VLeg(summary = VSummary(length = 0.035), elevation = listOf(20.0, 21.0, 20.0), elevation_interval = 30.0)
+        // The leg lengths and the trip total can round independently to the nearest metre.
+        val trip = VTrip(listOf(leg, leg), VSummary(length = 0.069))
+        val profile = toElevation(trip)!!
+        assertEquals(listOf(0.0, 30.0, 35.0, 35.0, 65.0, 69.0), profile.distancesM)
+        // The finger crosses into the final sample halfway between 65 and 69 m.
+        assertEquals(4, profile.nearestSample(66.0))
+        assertEquals(5, profile.nearestSample(67.0))
+    }
+
+    @Test
     fun `a spike of one sample and a metre of noise are not a climb`() {
         // a bridge over a valley reads as the valley floor for one sample
         assertEquals(listOf(100.0, 100.0, 100.0, 100.0, 100.0), smoothHeights(listOf(100.0, 100.0, 60.0, 100.0, 100.0)))
         assertEquals(0 to 0, climb(listOf(10.0, 11.0, 10.0, 11.5, 10.0, 12.0)))
         assertEquals(30 to 10, climb(listOf(0.0, 10.0, 20.0, 30.0, 20.0)))
     }
+
+    // ---- no route ----
 
     @Test
     fun `an answer without a line is no route`() = runTest {
@@ -2263,6 +2540,27 @@ class RouterTest {
     }
 
     @Test
+    fun `a live route remembers which feeds had reached the router when it was calculated`() = runTest {
+        val stops = listOf(ehrenfeld, messe)
+        val trip = fixture("route/koeln-car.json").replaceFirst(
+            "\"shape\"", "\"summary\":{\"admins\":[{\"country_code\":\"DE\"}]},\"shape\"",
+        )
+        var missing = "nl,de"
+        http.on("/api/route/route") {
+            checkNotNull(validatedRoute(HttpResponse(200, trip, missingTraffic = missing)))
+        }
+        val route = router.routes(stops, TravelMode.CAR, RouteOptions()).first()
+        assertTrue(route.trafficIncomplete)
+        assertNull(route.baselineTimeS)
+        suspend fun drive() = router.liveRoute(stops, TravelMode.CAR, RouteOptions(), "live-1")
+        missing = "*"
+        assertTrue(drive().trafficIncomplete)
+        missing = "nl"
+        assertFalse(drive().trafficIncomplete)
+        assertTrue(route.trafficIncomplete)
+    }
+
+    @Test
     fun `the only way through a closure is taken with today's traffic, and said`() = runTest {
         http.on("/api/route/route") { request ->
             if (request.live && request.timed && !request.through) error(442) else ok(fixture("route/koeln-car.json"))
@@ -2275,6 +2573,41 @@ class RouterTest {
         // the previews warn too
         val routes = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
         assertTrue(routes.all { it.passesClosure && !it.timeRestricted })
+    }
+
+    @Test
+    fun `one unavoidable closure still leaves the other closed after no path or a moved stop`() = runTest {
+        val start = LngLat(7.0, 51.0)
+        val end = LngLat(7.2, 51.0)
+        val direct = listOf(start, end)
+        val detour = listOf(start, LngLat(7.05, 51.0), LngLat(7.19, 51.01), end)
+        fun answer(points: List<LngLat>) = ok("""{"trip":{"summary":{"length":14,"time":900},
+            "legs":[{"shape":${JsonPrimitive(encodePolyline(points, 6))}}]}}""")
+        val road = JsonPrimitive(encodePolyline(listOf(LngLat(7.19, 51.0), LngLat(7.192, 51.0)), 6))
+        http.on("/api/traffic/v1/events/along") {
+            ok("""{"features":[{"properties":{"id":"b","kind":"closure","active":true,"blocking":true,"closedRoads":[$road]},
+                "geometry":{"type":"LineString","coordinates":[[7.192,51],[7.19,51]]}},
+                {"properties":{"id":"a","kind":"closure","active":true,"blocking":true},
+                "geometry":{"type":"Point","coordinates":[7.02,51]}}]}""")
+        }
+        for (moved in listOf(false, true)) {
+            http.requests.clear()
+            http.on("/api/route/route") { r ->
+                val spots = r.json["exclude_locations"]?.jsonArray.orEmpty().map { it.jsonObject["lon"]!!.jsonPrimitive.double }
+                when {
+                    !r.timed -> answer(direct)
+                    (!r.through || 7.02 in spots) && moved -> answer(listOf(LngLat(7.04, 51.0), end))
+                    !r.through || 7.02 in spots -> error(442)
+                    spots.isNotEmpty() && spots.all { it > 7.19 && it < 7.192 } -> answer(detour)
+                    else -> answer(direct)
+                }
+            }
+            val route = trafficRouter.liveRoute(direct, TravelMode.CAR, RouteOptions(), "live-1")
+            assertEquals(detour, route.shape)
+            assertTrue(route.passesClosure)
+            assertFalse(route.timeRestricted)
+            assertEquals(if (moved) 4 else 5, routeRequests().size)
+        }
     }
 
     /**
@@ -2308,6 +2641,31 @@ class RouterTest {
             // a reroute as well
             assertTrue(router.liveRoute(stops, TravelMode.CAR, RouteOptions(), "live-1").passesClosure)
         }
+    }
+
+    @Test
+    fun `a stop far from its route is refused only as an end, and only once no closure explains it`() = runTest {
+        // east of Narva, in no country of ours
+        val beyond = LngLat(28.207, 59.376)
+        val asked = answerMoved(listOf(0, 6174), listOf(0, 283))
+        assertTrue(router.liveRoute(listOf(LngLat(27.5, 59.36), beyond), TravelMode.CAR, RouteOptions(), "live-1").passesClosure)
+        assertEquals(1, asked().size)
+        // a round trip's point on its circle can be at sea: any way near it will do
+        answerMoved(listOf(0, -24000, 0), listOf(0, -24000, 0))
+        router.liveRoute(listOf(dom, LngLat(19.4, 54.7), dom), TravelMode.CAR, RouteOptions(), "live-2")
+        // a detour leaves the route and comes back to it on a ferry; the stop itself is on none
+        answerMoved(listOf(9000, 0, 9000), emptyList())
+        assertNotNull(router.tripTime(listOf(LngLat(19.0, 55.0), dom, LngLat(19.2, 55.0)), TravelMode.CAR, RouteOptions(), live = true))
+        assertEquals(
+            listOf("{}", """{"exclude_ferry":true}""", "{}"),
+            routeRequests().first().json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"].toString() },
+        )
+        // nor does a truck lose the ferry when its stop is asked for again, on a road nearby
+        http.requests.clear()
+        fun Request.ferries() = json["locations"]!!.jsonArray.map { it.jsonObject["search_filter"]!!.jsonObject["exclude_ferry"] == null }
+        http.on("/api/route/route") { r -> if (r.json["locations"]!!.jsonArray[1].jsonObject["radius"] == null) error(442) else ok(fixture("route/koeln-car.json")) }
+        assertNotNull(router.tripTime(listOf(LngLat(19.0, 55.0), dom, LngLat(19.2, 55.0)), TravelMode.CAR, RouteOptions(vehicle = Vehicle.TRUCK), live = true))
+        assertEquals(List(2) { listOf(true, false, true) }, routeRequests().map { it.ferries() })
     }
 
     @Test
@@ -2356,7 +2714,9 @@ class RouterTest {
         assertEquals(7_736.0, route.lengthM, 1e-6)
         // and says so: the previews warn, and navigation never switches to such a route by itself
         assertTrue(route.timeRestricted)
-        assertTrue(router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).all { it.timeRestricted })
+        val previews = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+        assertTrue(previews.isNotEmpty())
+        assertTrue(previews.all { it.timeRestricted })
     }
 
     @Test
@@ -2479,7 +2839,9 @@ class RouterTest {
         // RoutingHttp marks its own answers (no server in reach): no live traffic in those
         http.on("/api/route/route") { HttpResponse(200, fixture("route/koeln-car.json"), local = true) }
         assertTrue(router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "x").onPhone)
-        assertTrue(router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).all { it.onPhone })
+        val previews = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+        assertTrue(previews.isNotEmpty())
+        assertTrue(previews.all { it.onPhone })
         // … and its time for a stretch is none "with the traffic of now"
         http.on("/api/route/trace_route") { HttpResponse(200, fixture("trace/koeln-car-time.json"), local = true) }
         assertNull(router.liveTimeS(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()))
@@ -2743,6 +3105,20 @@ class RouterTest {
     }
 
     @Test
+    fun `a crossing can keep the earlier unit, with no sign when both sides or neither match`() {
+        val admins = listOf(VAdmin("IE"), VAdmin("GB"))
+        fun crossing(limit: Int, after: Int): SpeedLimit {
+            val edges = listOf(50, limit, after).mapIndexed { i, kph ->
+                VEdge(length = 0.111, speed_limit = JsonPrimitive(kph), end_node = VEndNode(if (i == 0) 0 else 1))
+            }
+            return speedLimitAt(speedLimitSpans(edges, 0.0, admins), 170.0)
+        }
+        assertEquals(SpeedLimit(known = true, kph = 50, mph = false), crossing(50, 48))
+        assertFalse(crossing(60, 48).known)
+        assertFalse(crossing(50, 50).known)
+    }
+
+    @Test
     fun `takes no limit from a value that can't be one`() {
         val spans = speedLimitSpans(
             listOf(
@@ -2777,7 +3153,7 @@ class RouterTest {
         assertEquals(30, spans.last().kph)
 
         val request = http.requests.single()
-        assertEquals(listOf("edge.speed_limit", "edge.length"), request.wants())
+        assertEquals(listOf("edge.speed_limit", "edge.length", "edge.tunnel", "edge.begin_shape_index", "edge.end_shape_index", "shape"), request.wants())
         assertEquals("walk_or_snap", request.json["shape_match"].text)
         assertEquals("auto", request.json["costing"].text)
         assertEquals(route.shape, decodePolyline(request.json["encoded_polyline"].text!!, 6))
@@ -2897,7 +3273,7 @@ class RouterTest {
             }
         }
         val snapshots = mutableListOf<List<SpeedLimitSpan>>()
-        val spans = router.speedLimits(route) { snapshots += it }
+        val spans = router.speedLimits(route) { limits, _ -> snapshots += limits }
         assertEquals(4, http.requests.size)
         assertTrue(http.requests.all { it.json["costing"].text == "truck" })
         assertEquals(listOf(80, 50, null), spans.map { it.kph })

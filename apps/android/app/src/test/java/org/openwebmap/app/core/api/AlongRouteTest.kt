@@ -10,6 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -79,6 +82,9 @@ class AlongRouteTest {
 
     private val http = FakeHttp()
     private val geocoder = Geocoder(http, { false }, http) { "de" }
+    private val feed = AlongCharging(ChargingApi(http), "Charging")
+    private val charging = AlongQuery(Category.CHARGING.osmTags)
+    private val stations = "/api/places/v1/charging/along"
 
     private fun answer(vararg places: Pair<String, LngLat>) = ok(
         """{"type":"FeatureCollection","features":[""" + places.joinToString(",") { (name, at) ->
@@ -102,6 +108,112 @@ class AlongRouteTest {
     }
 
     @Test
+    fun `toilets on a walk keep OSM matches and add only distinct sites near the route`() = runTest {
+        val query = AlongQuery(Category.TOILETS.osmTags)
+        val path = "/api/places/v1/facilities"
+        http.on("/api/search/along") { ok(along(1, true, "Station" to line[10]).body.replace("fuel", "toilets")) }
+        http.on(path) {
+            ok("""[
+                {"id":"a","kind":"toilets","location":"Station WC","lngLat":[7,50.10005],"access":"€0.50","credit":"City"},
+                {"id":"b","kind":"toilets","location":"Park WC","lngLat":[7,50.02],"access":"07:00–22:00","credit":"City"},
+                {"id":"c","kind":"toilets","location":"Far","lngLat":[7.05,50.1],"access":"24h","credit":"City"}
+            ]""")
+        }
+        val found = searchAlongRoute(geocoder, line, query, facilitiesHttp = http)
+        assertEquals(listOf("Park WC", "Station"), found.places.map { it.place.name })
+        assertEquals(2 to true, found.total to found.complete)
+        assertEquals("€0.50", found.places.last().place.facility?.access)
+        assertEquals("City", found.places.first().place.facility?.credit)
+        assertTrue(found.places.first().place.tags.isEmpty())
+        assertEquals(50.1, http.to(path).single().param("lat")!!.toDouble(), 1e-6)
+
+        searchAlongRoute(geocoder, line, query)
+        searchAlongRoute(geocoder, line, query.copy(extra = listOf("fee:no")), facilitiesHttp = http)
+        searchAlongRoute(geocoder, listOf(LngLat(7.0, 45.0), line.first()), query, facilitiesHttp = http)
+        assertEquals(1, http.to(path).size)
+    }
+
+    @Test
+    fun `charging by kind adds only missing sites in route order and keeps the city publisher`() = runTest {
+        http.on("/api/search/along") { along(2, true, "Hub" to line[10], "22" to line.last()) }
+        http.on(stations) {
+            ok("""{"locations":[
+                {"id":"end","name":"Last","lngLat":[7,50.19],"source":"bnetza"},
+                {"id":"close","operator":"Other","lngLat":[7.0001,50.1]},
+                {"id":"operator","operator":"Hub GmbH","lngLat":[7.002,50.1]},
+                {"id":"first","operator":"First","lngLat":[7,50.02],"source":"hamburg"},
+                {"id":"far","lngLat":[7.022,50.1]}
+            ]}""")
+        }
+        val query = alongQuery("charging station", "en")
+        assertEquals(charging, query)
+        val found = searchAlongRoute(geocoder, line, query, charging = feed)
+        assertEquals(listOf("First", "Hub", "Last"), found.places.map { it.place.name })
+        assertEquals(3 to true, found.total to found.complete)
+        assertEquals("charging:bnetza:first", found.places.first().place.id)
+        assertEquals("hamburg", found.places.first().charging?.source)
+        val asked = http.to(stations).single()
+        assertEquals(http.to("/api/search/along").single().param("line"), asked.param("line"))
+        assertEquals("1550", asked.param("within"))
+        assertEquals(null, asked.param("minKw"))
+        assertTrue("hamburg" in asked.param("sources")!!.split(","))
+        for (other in listOf(FUEL, AlongQuery(name = "Hub"), charging.copy(extra = listOf("fee:no")))) {
+            searchAlongRoute(geocoder, line, other, charging = feed)
+        }
+        assertEquals(1, http.to(stations).size)
+    }
+
+    @Test
+    fun `charging on a long route stays inside the service limits and keeps both ends`() = runTest {
+        val far = listOf(LngLat(7.0, 45.0), LngLat(7.0, 50.0))
+        http.on("/api/search/along") { along(0, true) }
+        val nearStart = List(60) { """{"id":"$it","lngLat":[7,${45.01 + it * 0.001}]}""" }
+        http.on(stations) { r ->
+            val start = decodePolyline(r.param("line")!!, 5).first()
+            val sites = if (start == far.first()) nearStart else listOf("""{"id":"end","name":"Last","lngLat":[7,50]}""")
+            ok("""{"locations":[${sites.joinToString(",")},{"id":"shared","lngLat":[7,47.55]}]}""")
+        }
+        val found = searchAlongRoute(geocoder, far, charging, charging = feed)
+        val parts = http.to(stations).map { decodePolyline(it.param("line")!!, 5) }
+        assertEquals(18, parts.size)
+        assertTrue(parts.all { it.size in 2..2000 && lineLength(it) <= 300_000 })
+        assertTrue(parts.zipWithNext().all { (a, b) -> a.last() == b.first() })
+        assertEquals(62 to true, found.total to found.complete)
+        assertEquals(40, found.places.size)
+        assertEquals("Last", found.places.last().place.name)
+        assertTrue(found.places.zipWithNext().all { (a, b) -> a.alongM <= b.alongM })
+        assertEquals(1, found.places.count { it.charging?.id == "shared" })
+    }
+
+    @Test
+    fun `the car keeps the next charger even when another in that stretch is closer to the road`() = runTest {
+        http.on("/api/search/along") { along(0, true) }
+        http.on(stations) {
+            ok("""{"locations":[
+                {"id":"passed","lngLat":[7,50.09]},
+                {"id":"near","lngLat":[7.005,50.111]},
+                {"id":"nearer road","lngLat":[7,50.14]},
+                {"id":"later","lngLat":[7,50.18]}
+            ]}""")
+        }
+        val found = searchNextAlongRoute(geocoder, line, charging, 11_120.0, enough = 2, carChargersOnly = true, charging = feed)
+        assertEquals(listOf("near", "later"), found.places.map { it.charging?.id })
+        assertEquals(50.1, decodePolyline(http.to(stations).single().param("line")!!, 5).first().lat, 1e-3)
+        assertTrue(found.places.all { it.alongM > 11_120.0 })
+    }
+
+    @Test
+    fun `a missing charging reply leaves mapped sites and marks the answer partial`() = runTest {
+        http.on("/api/search/along") { along(1, true, "Hub" to line[10]) }
+        val found = searchAlongRoute(geocoder, line, charging, charging = feed)
+        assertEquals("Hub", found.places.single().place.name)
+        assertEquals(false, found.complete)
+        // Without live feeds (on the phone itself), don't ask again.
+        assertTrue(searchAlongRoute(geocoder, line, charging).complete)
+        assertEquals(1, http.to(stations).size)
+    }
+
+    @Test
     fun `while driving, the server is asked for the part ahead, a car for more chargers`() = runTest {
         http.on("/api/search/along") { along(2, true, "Behind" to LngLat(7.0, 50.09), "Ahead" to LngLat(7.0, 50.15)) }
         val found = searchAlongRoute(geocoder, line, FUEL, aheadOfM = 11_120.0, carChargersOnly = true)
@@ -113,7 +225,7 @@ class AlongRouteTest {
 
     @Test
     fun `a long route's line fits into a request and says how far off it may be`() {
-        assertEquals(50.0, lineToSend(line).second, 0.0)
+        assertEquals(50.0, lineToSend(line).offM, 0.0)
         // 3,000 km of bends every kilometre
         val long = List(6000) { LngLat(it * 0.007, 50 + 0.002 * kotlin.math.sin(it.toDouble()) + kotlin.math.sin(it / 100.0)) }
         val (sent, offM) = lineToSend(long)
@@ -125,9 +237,12 @@ class AlongRouteTest {
 
     @Test
     fun `a chain is asked for by name, a kind of place by its tags`() {
-        assertEquals(AlongQuery(name = "Lidl"), alongQuery("Lidl"))
-        assertEquals(AlongQuery(org.openwebmap.app.core.model.Category.FUEL.osmTags), alongQuery("Tankstelle"))
-        assertTrue(alongQuery("Pizza").extra.single().startsWith("cuisine:pizza"))
+        assertEquals(AlongQuery(listOf("leisure:playground", "leisure:indoor_play")), alongQuery("Spielplatz", "en"))
+        assertEquals(AlongQuery(name = "Lidl"), alongQuery("Lidl", "en"))
+        assertEquals(AlongQuery(name = "Zoo Berlin"), alongQuery("Zoo Berlin", "en"))
+        assertEquals(AlongQuery(name = "Spielplatz in Köln"), alongQuery("Spielplatz in Köln", "en"))
+        assertEquals(AlongQuery(org.openwebmap.app.core.model.Category.FUEL.osmTags), alongQuery("Tankstelle", "en"))
+        assertTrue(alongQuery("Pizza", "en").extra.single().startsWith("cuisine:pizza"))
     }
 
     @Test
@@ -163,16 +278,17 @@ class AlongRouteTest {
     /** 1,000 s to each place and on from it, 1,500 s without one: what each place adds, and the ends asked for. */
     private suspend fun detours(
         maneuvers: List<Maneuver>, vararg alongM: Double, missed: Int? = null, router: FakeHttp = FakeHttp(),
-        options: RouteOptions = RouteOptions(),
+        options: RouteOptions = RouteOptions(), walk: List<LngLat>? = null, alternative: Boolean = false,
     ): Pair<List<Double?>, List<String>> {
         router.on("/api/route/sources_to_targets") { r ->
             val (from, to) = listOf("sources", "targets").map { r.json[it]!!.jsonArray.size }
             fun time(i: Int, j: Int) = if (i == missed) null else if (i == 0 && j == to - 1) 1500 else 1000
             ok("""{"sources_to_targets":${List(from) { i -> List(to) { j -> """{"time":${time(i, j)}}""" } }}}""")
         }
-        val route = Route(id = "0", mode = TravelMode.CAR, shape = line, maneuvers = maneuvers, lengthM = 22_000.0, timeS = 1500.0)
+        val shape = walk ?: line
+        val route = Route(id = "0", mode = if (walk == null) TravelMode.CAR else TravelMode.WALK, shape = shape, maneuvers = maneuvers, lengthM = lineLength(shape), timeS = 1500.0)
         val known = mutableMapOf<String, Double?>()
-        findDetours(Router(router, { "en" }) { "" }, route, alongM.map(::at), options) { id, seconds -> known[id] = seconds }
+        findDetours(Router(router, { "en" }) { "" }, route, alongM.map(::at), options, alternative) { id, seconds -> known[id] = seconds }
         fun lat(p: kotlinx.serialization.json.JsonElement) = "%.2f".format(java.util.Locale.ROOT, p.jsonObject["lat"]!!.jsonPrimitive.double)
         return known.values.toList() to router.to("/api/route/sources_to_targets").map { lat(it.json["sources"]!!.jsonArray.first()) + " - " + lat(it.json["targets"]!!.jsonArray.last()) }
     }
@@ -186,6 +302,19 @@ class AlongRouteTest {
         // compared with the chosen route where that is slower than the router's, not only timed differently
         assertEquals(listOf(100.0), detours(listOf(maneuver(0, 20, 1900.0)), 12_000.0).first)
         assertEquals(listOf(500.0), detours(listOf(maneuver(0, 20, 1600.0)), 12_000.0).first)
+    }
+
+    @Test
+    fun `allows a different street all the way to the end of a short walk`() = runTest {
+        val walk = line.take(4) // 3.3 km
+        // The default walk can avoid a busy road both before and after the stop. The matrix ignores it.
+        val start = detours(listOf(maneuver(0, 3, 1620.0)), 0.0, 400.0, walk = walk)
+        assertEquals(listOf(500.0, 500.0) to listOf("50.00 - 50.03"), start)
+        // The two extra minutes of a chosen alternative don't count against the stop.
+        val end = detours(listOf(maneuver(0, 3, 1620.0)), 3200.0, walk = walk, alternative = true)
+        assertEquals(listOf(380.0) to listOf("50.00 - 50.03"), end)
+        // On a longer walk the matrix stays local.
+        assertEquals(listOf("50.00 - 50.01"), detours(listOf(maneuver(0, 20, 15000.0)), 0.0, walk = line).second)
     }
 
     @Test

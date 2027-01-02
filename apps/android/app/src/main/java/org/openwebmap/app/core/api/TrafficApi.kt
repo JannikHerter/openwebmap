@@ -27,6 +27,7 @@ import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.simplifyLine
 import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.PlannedLeg
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import java.util.Locale
@@ -136,6 +137,7 @@ internal fun parseEvent(feature: JsonElement): TrafficEvent? {
         maxSpeedKph = (p["maxSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
         advisory = p.bool("advisory"),
         closedRoads = (p["closedRoads"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+        ferry = p.bool("ferry"),
     )
 }
 
@@ -172,39 +174,62 @@ private const val PAD = 1e-4
 fun closesRoad(e: TrafficEvent): Boolean =
     e.kind == TrafficEventKind.CLOSURE && e.active && !e.advisory && (e.blocking || e.penalized)
 
-/**
- * Whether an event lies on the route and points in the same direction. A closure the route
- * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
- * points on the route, in driving order. That alone can't tell the closed road from an open one
- * beside it, so where the traffic service names the road (`closedRoads`) the route has to drive
- * along it. That proves the direction too (web: `routeEventMatcher`).
- */
-internal fun eventOnRoute(event: TrafficEvent, route: LineIndex): Boolean =
-    lineOnRoute(event.geometry, route, named = event.closedRoads.isNotEmpty()) &&
-        (event.closedRoads.isEmpty() || event.closedRoads.any { drivesAlong(route.shape, decodePolyline(it, 6)) })
+/** Whether an event lies on the route and holds for its direction (see `closedRoadsOn`). */
+internal fun eventOnRoute(event: TrafficEvent, route: LineIndex): Boolean = closedRoadsOn(event, route) != null
 
 /**
- * Whether the route drives along a closed road (`closedRoads`), in its direction. Follows the
- * route, not the road: a route can use the same road there and back.
+ * The closed roads of an event that the route drives along; null if the event isn't on the route.
+ * Where the traffic service names them (`closedRoads`), they alone decide: each has a direction,
+ * while the publisher's line is drawn from whichever end (one line for a two-way road closed both
+ * ways) and as near to an open road beside it. Without them the line decides, and the answer is
+ * empty: at least two of its points on the route, in driving order, so a route that joins or
+ * leaves the road midway counts too. `during` gets where on the route that is, and can turn it
+ * down (web: `closedRoadsOn`).
  */
-private fun drivesAlong(route: List<LngLat>, road: List<LngLat>): Boolean {
-    if (road.size < 2) return false
+internal fun closedRoadsOn(event: TrafficEvent, route: LineIndex, during: (Double, Double) -> Boolean = { _, _ -> true }): List<String>? {
+    if (event.closedRoads.isEmpty()) return if (lineOnRoute(event.geometry, route, during)) emptyList() else null
+    return event.closedRoads.filter { road ->
+        drivenAlong(route.shape, decodePolyline(road, 6)).any { during(it.start, it.endInclusive) }
+    }.ifEmpty { null }
+}
+
+/** The stretches of the route on the closed roads, each in the road's direction, in order. */
+internal fun closedStretches(route: List<LngLat>, closedRoads: List<String>): List<ClosedFloatingPointRange<Double>> {
+    val out = ArrayList<ClosedFloatingPointRange<Double>>()
+    for (s in closedRoads.flatMap { drivenAlong(route, decodePolyline(it, 6)) }.sortedBy { it.start }) {
+        val last = out.lastOrNull()
+        // closer together than this they are one
+        if (last != null && s.start <= last.endInclusive + SHARED_M) out[out.lastIndex] = last.start..maxOf(last.endInclusive, s.endInclusive)
+        else out += s
+    }
+    return out
+}
+
+/**
+ * Where the route drives along a closed road (one of `closedRoads`), in its direction, in metres
+ * along the route. Follows the route, not the road: a route can use the same road there and back.
+ */
+private fun drivenAlong(route: List<LngLat>, road: List<LngLat>): List<ClosedFloatingPointRange<Double>> {
+    if (road.size < 2) return emptyList()
     val line = LineIndex(road)
     val needed = minOf(SHARED_M, lineLength(road) / 2)
     val box = bboxOf(road)
+    val out = ArrayList<ClosedFloatingPointRange<Double>>()
     // where the route came onto the road, and how far it has driven since
     var from: Double? = null
     var driven = 0.0
+    var passed = 0.0 // the route up to the piece looked at
     for (i in 1 until route.size) {
         val a = route[i - 1]
         val b = route[i]
+        val length = distanceM(a, b)
         if (maxOf(a.lon, b.lon) < box.west - PAD || minOf(a.lon, b.lon) > box.east + PAD ||
             maxOf(a.lat, b.lat) < box.south - PAD || minOf(a.lat, b.lat) > box.north + PAD
         ) {
             from = null
+            passed += length
             continue
         }
-        val length = distanceM(a, b)
         val steps = maxOf(1, ceil(length / 5).toInt())
         for (k in 0..steps) {
             val f = k.toDouble() / steps
@@ -215,25 +240,29 @@ private fun drivesAlong(route: List<LngLat>, road: List<LngLat>): Boolean {
                 from = alongM
                 driven = 0.0
             } else if (driven > 0 && driven >= needed) {
-                return true
+                val end = passed + length * f
+                val last = out.lastOrNull()
+                if (last != null && last.start >= end - driven - 1) out[out.lastIndex] = last.start..end
+                else out += (end - driven)..end
             }
         }
+        passed += length
     }
-    return false
+    return out
 }
 
-private fun lineOnRoute(geometry: EventGeometry, route: LineIndex, named: Boolean): Boolean {
+private fun lineOnRoute(geometry: EventGeometry, route: LineIndex, during: (Double, Double) -> Boolean): Boolean {
     val coords = geometry.points
     // Only the first and last matches decide. A jam can follow the same road for hundreds
     // of vertices between them, none of which needs a nearest-point search.
     for (i in coords.indices) {
         val first = route.near(coords[i], MAX_DISTANCE_M) ?: continue
-        if (coords.size == 1) return true
+        if (coords.size == 1) return during(first.alongM, first.alongM)
         val last = (coords.lastIndex downTo i + 1).firstNotNullOfOrNull { route.near(coords[it], MAX_DISTANCE_M) }
             ?: return false
-        if (last.alongM <= first.alongM) return false
+        if (last.alongM <= first.alongM || !during(first.alongM, last.alongM)) return false
         // Same driving direction (excludes the opposite carriageway).
-        return named || sameDirection(coords[i], coords[i + 1], route, first) ||
+        return sameDirection(coords[i], coords[i + 1], route, first) ||
             sameDirectionPastTurn(coords.subList(i, coords.size), route)
     }
     return false
@@ -337,10 +366,10 @@ class TrafficApi(private val http: Http) {
     }
 
     /**
-     * Active traffic events near a route, in full (the service checks each event against the
+     * Traffic events near a route, in full (the service checks each event against the
      * line). The shape is simplified to 20 m and sent in pieces if it is long.
      */
-    suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100, at: Long? = null, closing: Boolean = false): List<TrafficEvent> = coroutineScope {
+    suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100, activeOnly: Boolean = true, closing: Boolean = false): List<TrafficEvent> = coroutineScope {
         alongPieces(shape).map { piece ->
             async {
                 val res = http.get(
@@ -348,10 +377,7 @@ class TrafficApi(private val http: Http) {
                     buildList {
                         add("line" to encodePolyline(piece, 5))
                         add("within" to withinM.toString())
-                        // what is in force now, or what is scheduled at `at` (to the minute, so
-                        // that trips planned for the same time share the HTTP cache)
-                        if (at == null) add("active" to "1")
-                        else add("at" to java.time.Instant.ofEpochMilli(at / 60_000 * 60_000).toString())
+                        if (activeOnly) add("active" to "1")
                         // only the closures the router applies (and then up to 5 km around)
                         if (closing) add("closing" to "1")
                     },
@@ -381,15 +407,44 @@ class TrafficApi(private val http: Http) {
         }
 
     /**
-     * Roadworks and closures scheduled at `at` along a route, on it, closures first. Throws if a
-     * piece can't be looked up: an incomplete check must not read as "none" (web:
-     * useRouteIncidents.ts, planned).
+     * Ask for the whole schedule. A departure snapshot misses work starting on the way.
+     * Match each leg separately so a road used again after a stay gets a second check.
+     * Of a report's closed roads only those driven along remain, for the spots a detour leaves out.
      */
-    suspend fun plannedOnRoute(shape: List<LngLat>, at: Long): List<TrafficEvent> {
-        val events = eventsAlong(shape, at = at)
+    suspend fun plannedOnRoute(shape: List<LngLat>, legs: List<PlannedLeg>): List<TrafficEvent> {
+        val events = eventsAlong(shape, activeOnly = false)
         if (events.isEmpty()) return emptyList()
-        val line = LineIndex(shape)
-        return events.filter { eventOnRoute(it, line) }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
+        val whole by lazy(LazyThreadSafetyMode.NONE) { LineIndex(shape) }
+        class Drive(val leg: PlannedLeg, points: List<LngLat>, val begin: Double) {
+            private val metres = cumulative(points)
+            private val line = LineIndex(points, metres)
+            val length = metres.last()
+
+            // Summaries have no turns. Interpolate by distance within the drive, never over a stay.
+            fun at(m: Double) = leg.leave + ((leg.arrive - leg.leave) * m.coerceIn(0.0, length) / length.coerceAtLeast(0.001)).toLong()
+            fun onLeg(event: TrafficEvent, start: Long, end: Long) =
+                if (start > leg.arrive || end < leg.leave) null
+                else closedRoadsOn(event, line) { from, to -> start <= at(to) && end >= at(from) }
+            fun acrossStop(start: Long, end: Long, from: Double, to: Double) =
+                from < begin + length && to > begin && start <= at(to - begin) && end >= at(from - begin)
+        }
+        var offset = 0.0
+        val checks = legs.mapIndexed { i, leg ->
+            val points = shape.subList(legs.getOrNull(i - 1)?.endIndex ?: 0, leg.endIndex + 1)
+            Drive(leg, points, offset).also { offset += it.length }
+        }
+        return events.mapNotNull { event ->
+            if (event.kind != TrafficEventKind.CLOSURE && event.kind != TrafficEventKind.ROADWORKS) return@mapNotNull null
+            // Same inclusive bounds and missing start rule as the traffic service's plannedAt.
+            val start = parseTime(event.startsAt) ?: if (event.active) Long.MIN_VALUE else return@mapNotNull null
+            val end = parseTime(event.endsAt) ?: Long.MAX_VALUE
+            val roads = checks.mapNotNull { it.onLeg(event, start, end) }.ifEmpty { null }?.flatten()?.distinct()
+                // A publisher may give just the ends, one on either side of a stop.
+                ?: if (legs.size > 1 && event.geometry.points.size == 2) {
+                    closedRoadsOn(event, whole) { from, to -> checks.any { it.acrossStop(start, end, from, to) } }
+                } else null
+            roads?.let { event.copy(closedRoads = it) }
+        }.sortedByDescending { it.kind == TrafficEventKind.CLOSURE }
     }
 
     private fun flowQuery(bbox: BBox, zoom: Double) =

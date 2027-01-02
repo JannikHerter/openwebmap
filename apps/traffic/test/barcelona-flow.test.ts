@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   barcelonaSegments,
   createBarcelonaFlowSource,
@@ -60,7 +61,7 @@ describe("Barcelona's states", () => {
     const [section] = sections;
     if (!section) throw new Error("no section");
     const at = Date.parse(NOW);
-    const all = new Map([..."0123456"].map((s) => [s, { ...section, id: s }]));
+    const all = new Map([..."0123456"].map((s) => [s, { ...section, id: s, historyKey: s }]));
     const states = [..."0123456"].map((s) => ({ id: s, state: s, at }));
     expect(barcelonaSegments(all, states, new FreeSections()).map((s) => s.id)).toEqual([
       "barcelona-flow:1",
@@ -125,6 +126,62 @@ describe("matches", () => {
 });
 
 describe("the source", () => {
+  function withHistory() {
+    const clock = pollContext(NOW);
+    const dir = mkdtempSync(join(tmpdir(), "owm-barcelona-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    clock.ctx.stateDir = dir;
+    return { ...clock, file: join(dir, "barcelona-free.json") };
+  }
+
+  it("keeps the same morning queues across a restart, until the evening reading expires", async () => {
+    const { ctx, advance, file } = withHistory();
+    let states = STATES;
+    stubFetch((url) => new Response(url.endsWith(".csv") ? SECTIONS : states));
+    const continuous = createBarcelonaFlowSource();
+    await continuous.poll(ctx);
+    const replay = { ...ctx, stateDir: undefined };
+    advance(10 * HOUR);
+    states = "7#20261224085000#4#4";
+    const morning = await continuous.poll(replay);
+    expect(morning.itemCount).toBe(1);
+    expect(await createBarcelonaFlowSource().poll(ctx)).toEqual(morning);
+    // The file is two minutes behind. A restart while it still says exactly 24 h must agree.
+    advance(14 * HOUR);
+    states = "7#20261224225000#4#4";
+    const boundary = await createBarcelonaFlowSource().poll(ctx);
+    expect(boundary.itemCount).toBe(1);
+    expect(await createBarcelonaFlowSource().poll(ctx)).toEqual(boundary);
+    advance(HOUR);
+    states = "7#20261224235000#4#4";
+    expect((await createBarcelonaFlowSource().poll(ctx)).itemCount).toBe(0);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({});
+  });
+
+  it("forgets a changed section but keeps its unchanged neighbour", async () => {
+    const { ctx, advance, file } = withHistory();
+    let csv = SECTIONS;
+    let states = STATES;
+    stubFetch((url) => new Response(url.endsWith(".csv") ? csv : states));
+    await createBarcelonaFlowSource().poll(ctx);
+    advance(10 * HOUR);
+    csv = SECTIONS.replace("2.132701524574889", "2.133");
+    expect(orientSections(parseSections(csv)).some((s) => s.id === "7")).toBe(true);
+    states = "7#20261224085000#4#4\n8#20261224085000#4#4";
+    expect((await createBarcelonaFlowSource().poll(ctx)).itemCount).toBe(1);
+    expect(Object.keys(JSON.parse(readFileSync(file, "utf8")))).toEqual([
+      sections.find((s) => s.id === "8")?.historyKey,
+    ]);
+  });
+
+  it("can still learn from the feed when the saved file is unreadable", async () => {
+    const { ctx, file, logs } = withHistory();
+    writeFileSync(file, "{");
+    stubFetch((url) => new Response(url.endsWith(".csv") ? SECTIONS : STATES));
+    expect((await createBarcelonaFlowSource().poll(ctx)).itemCount).toBe(2);
+    expect(logs[0]).toContain("cannot read free states");
+  });
+
   it("loads the sections once a day, and keeps them when that fails", async () => {
     const { ctx, advance, logs, now } = pollContext(NOW);
     let csv = SECTIONS;

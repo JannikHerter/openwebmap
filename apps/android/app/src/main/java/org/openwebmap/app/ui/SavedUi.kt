@@ -31,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +55,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedGroup
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.listNames
 import org.openwebmap.app.core.model.lists
@@ -187,6 +187,7 @@ private fun SavedRow(vm: AppViewModel, s: SavedPlace, list: String?) {
 fun OwnRow(s: SavedPlace, onClick: () -> Unit) {
     val (emoji, words) = s.ownLabel?.let(::splitEmoji) ?: return PlaceRow(s.place, savedIcon(s.label), onClick)
     val title = words.ifEmpty { s.place.name }
+    if (isApproximate(s.place)) return PlaceRow(s.place.copy(name = title), savedIcon(s.label), onClick, emoji = emoji)
     val detail = listOfNotNull(s.place.name.takeIf { it != title && s.place.address?.startsWith(it) != true }, s.place.address)
     PlaceRow(s.place.copy(name = title, address = detail.joinToString(", ").ifEmpty { null }), savedIcon(s.label), onClick, emoji = emoji)
 }
@@ -383,17 +384,22 @@ fun LabelChips(vm: AppViewModel, place: Place, entry: SavedPlace?) {
  * as typed (after a short pause), so nothing is lost when the card is closed.
  */
 @Composable
-fun SavedDetails(vm: AppViewModel, place: Place, entry: SavedPlace, saved: List<SavedPlace>) {
-    var note by rememberSaveable(place.id) { mutableStateOf(entry.note.orEmpty()) }
+fun SavedDetails(vm: AppViewModel, entry: SavedPlace, saved: List<SavedPlace>) {
+    val place = entry.place
+    // Undo can restore the note while this card is open. Only an unsaved draft takes precedence.
+    var draft by rememberSaveable(place.id) { mutableStateOf<String?>(null) }
+    val note = draft ?: entry.note.orEmpty()
     // what was typed in the last moment before the card closed
-    val current by rememberUpdatedState(entry)
     DisposableEffect(place.id) {
-        onDispose { if (note != current.note.orEmpty()) vm.setNote(place.id, note) }
+        onDispose { draft?.let { vm.setNote(place.id, it) } }
     }
-    LaunchedEffect(place.id, note) {
-        if (note == entry.note.orEmpty()) return@LaunchedEffect
-        delay(600)
-        vm.setNote(place.id, note)
+    LaunchedEffect(place.id, draft, entry.note) {
+        val text = draft ?: return@LaunchedEffect
+        if (text == entry.note.orEmpty()) draft = null
+        else {
+            delay(600)
+            vm.setNote(place.id, text)
+        }
     }
     // a list whose last place is taken off it is gone, but not from under the finger
     val before = remember(place.id) { listNames(saved) }
@@ -401,7 +407,8 @@ fun SavedDetails(vm: AppViewModel, place: Place, entry: SavedPlace, saved: List<
     val own = entry.lists
     var naming by rememberSaveable(place.id) { mutableStateOf(false) }
     // folded into a chip until used: an empty field made the card look like a form to fill in
-    var noting by rememberSaveable(place.id) { mutableStateOf(note.isNotEmpty()) }
+    var editingNote by rememberSaveable(place.id) { mutableStateOf(false) }
+    val noting = editingNote || note.isNotEmpty()
     FlowRow(
         Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -425,7 +432,7 @@ fun SavedDetails(vm: AppViewModel, place: Place, entry: SavedPlace, saved: List<
             modifier = Modifier.testTag("newList"),
         )
         if (!noting) AssistChip(
-            onClick = { noting = true },
+            onClick = { editingNote = true },
             label = { Text(stringResource(R.string.placeNote)) },
             leadingIcon = { OwmIcon(R.drawable.ic_edit, null, size = 18.dp) },
             shape = CircleShape,
@@ -435,7 +442,10 @@ fun SavedDetails(vm: AppViewModel, place: Place, entry: SavedPlace, saved: List<
     if (noting) {
         OutlinedTextField(
             value = note,
-            onValueChange = { note = it.take(MAX_NOTE) },
+            onValueChange = {
+                editingNote = true
+                draft = it.take(MAX_NOTE).ifBlank { "" }
+            },
             label = { Text(stringResource(R.string.placeNote)) },
             placeholder = { Text(stringResource(R.string.placeNoteHint)) },
             minLines = 2,

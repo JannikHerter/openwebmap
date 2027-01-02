@@ -41,6 +41,32 @@ function motis(answer: (asked: Asked) => unknown) {
   return { asked, ask };
 }
 
+describe("the chances of trips", () => {
+  const ride = { tripId: "t", fromStopId: "a", departure: "d", toStopId: "z", arrival: "e" };
+  const question = { now: "n", until: "u", trips: [{ rides: [ride], egress: 60 }] };
+  const answered = (more: object) => {
+    let body: unknown;
+    const m = new Motis("http://motis", (async (_: string, init: RequestInit) => {
+      body = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ itineraries: [trip("way")], ...more }));
+    }) as typeof fetch);
+    const query = new URLSearchParams();
+    return m.strategy(query, question, at("a"), at("z")).then((found) => ({ found, body }));
+  };
+
+  it("are one question, with the delays", async () => {
+    const trips = [{ arrivals: [{ time: "t", chance: 1 }], never: 0, guessed: false }];
+    const { found, body } = await answered({ strategy: { trips } });
+    expect(found).toEqual(trips);
+    expect(body).toMatchObject({ fromOffsets: at("a"), toOffsets: at("z"), strategy: question });
+    expect(body).toHaveProperty("strategy.delays.regions");
+  });
+
+  it("aren't known to every build, which then answers with ordinary trips", async () => {
+    expect((await answered({})).found).toBeUndefined();
+  });
+});
+
 describe("several departures to one destination", () => {
   afterEach(() => void vi.useRealTimers());
 

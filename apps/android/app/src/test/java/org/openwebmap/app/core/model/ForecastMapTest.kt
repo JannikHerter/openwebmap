@@ -83,6 +83,21 @@ class ForecastMapTest {
     }
 
     @Test
+    fun `a short last row of wind directions leaves the four rows above it together`() {
+        val wind = HourValues(
+            ForecastField.WIND, BBox(0.0, 0.0, 4.0, 5.0),
+            ForecastValues(4, 5, ByteArray(20) { 6 }),
+            ForecastValues(1, 2, byteArrayOf(1, 10)),
+        )
+        assertEquals(ForecastValue(5, 0), wind.valueAt(LngLat(0.5, 1.5)))
+        val column = wind.valuesIn(BBox(0.0, 0.0, 0.9, 5.0), zoom = 10.0)
+        assertEquals(listOf(0, 0, 0, 0, 90), column.map { it.second.from })
+
+        val missingLastRow = HourValues(wind.field, wind.bounds, wind.values, ForecastValues(1, 1, byteArrayOf(1)))
+        assertEquals(ForecastValue(5), missingLastRow.valueAt(LngLat(0.5, 0.5)))
+    }
+
+    @Test
     fun `keeps the chosen hour when a newer run comes, and starts anew when it has passed`() {
         val hours = listOf("12", "15", "18").map { ForecastMapHour("b-$it", "2026-12-25T$it:00:00Z") }
         assertEquals("b-15", hourOf(hours, "2026-12-25T15:00:00Z")?.id)

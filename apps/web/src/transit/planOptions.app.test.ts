@@ -58,18 +58,25 @@ test("park and ride asks for a drive at the start only, not in a wheelchair", as
 
 test("local and regional transport only holds for every plan, a reload and a shared link", async () => {
   const LABEL = "Local and regional transport only";
-  const first = await openPlan();
+  const first = await openPlan(KOELN_DUESSELDORF, {
+    stored: { "route-options": { excludedModes: ["bus"] } },
+  });
   await first.listed();
   const regional = (plan: URLSearchParams) => {
     const modes = plan.get("transitModes")?.split(",") ?? [];
     return modes.includes("REGIONAL_RAIL") && !modes.includes("HIGHSPEED_RAIL");
   };
   expect(first.plans().some(regional)).toBe(false);
+  expect(first.plans()[0]?.get("transitModes")).toContain("HIGHSPEED_RAIL");
+  const noBus = (plan: URLSearchParams) =>
+    !/BUS|COACH|ODM|FLEX|RIDE_SHARING/.test(plan.get("transitModes") ?? "");
+  expect(first.plans().every(noBus)).toBe(true);
   await click(first.$(".options-toggle"));
   const plans = await first.tickOption(LABEL);
   expect(screen.queryByText(/e\.g\. for the Deutschlandticket/)).not.toBeNull();
   await waitFor(() => expect(query().get("reg")).toBe("1"));
   expect(plans.every(regional)).toBe(true);
+  expect(plans.every(noBus)).toBe(true);
   const shared = location.search;
 
   // reopened on the Car tab, the Transit tab's duration (a quick plan) is asked for with it
@@ -79,6 +86,7 @@ test("local and regional transport only holds for every plan, a reload and a sha
   const quick = () => again.plans().filter((plan) => plan.get("numItineraries") === "1");
   await waitFor(() => expect(quick()).not.toEqual([]));
   expect(quick().every(regional)).toBe(true);
+  expect(quick().every(noBus)).toBe(true);
 
   // a shared link turns it on for someone else: no saved settings
   const other = await openPlan(`/${shared}`);
@@ -86,6 +94,7 @@ test("local and regional transport only holds for every plan, a reload and a sha
   await click(other.$(".options-toggle"));
   expect((screen.getByLabelText(LABEL) as HTMLInputElement).checked).toBe(true);
   expect(other.plans().every(regional)).toBe(true);
+  expect(other.plans()[0]?.get("transitModes")).toContain("BUS");
 });
 
 test("a shared transit link restores mode and 'arrive by' time", async () => {

@@ -29,17 +29,18 @@ URL="${TERRAIN_URL:-https://download.mapterhorn.com/planet.pmtiles}"
 OUT="${TILES_OUT:-$DATA/tiles}/terrain.pmtiles"
 # the extract as downloaded, until it is converted: named by its settings, so that a run with
 # others doesn't take it
-RAW="${OUT%/*}/terrain-raw-$(cksum <<<"$URL $MAXZOOM $TILES_BBOX $TILES_REGION" | cut -d' ' -f1).pmtiles"
+RAW="${OUT%/*}/terrain-raw-$(cksum <<<"$URL $MAXZOOM $TILES_BOXES $TILES_REGION" | cut -d' ' -f1).pmtiles"
 MAX_AGE_DAYS="${MAX_AGE_DAYS:-90}"
 # all that a run which was cut short leaves: extracts, and the converter's output so far
 leftovers() { find "${OUT%/*}" -maxdepth 1 \( -name 'terrain-raw-*' -o -name 'terrain.pmtiles.tmp*' \) "$@"; }
 
 # A recent extract can still have last month's smaller region. Check the
 # PMTiles v3 header and declared tile data before reusing or publishing it.
+# check_terrain <file> [cut]: `cut` for one that was just cut to today's boxes
 check_terrain() {
-  python3 -I - "$1" "$TILES_BBOX" "$MAXZOOM" "$COARSE_OUTSIDE" <<'PY'
+  python3 -I - "$1" "$TILES_BOXES" "$MAXZOOM" "$COARSE_OUTSIDE" "${2:-}" <<'PY'
 import gzip, json, os, struct, sys
-path, bbox, zoom, coarse = sys.argv[1:]
+path, boxes, zoom, coarse, cut = sys.argv[1:]
 with open(path, "rb") as f:
     h = f.read(127)
     size = os.fstat(f.fileno()).st_size
@@ -52,16 +53,31 @@ if not length or offset < 127 or offset + length > size:
     sys.exit(f"{path}: missing or truncated tile data")
 if h[100] != 0 or h[101] < int(zoom) or h[118] > h[101]:
     sys.exit(f"{path}: expected terrain through zoom {zoom}")
-w, s, e, n = struct.unpack_from("<4i", h, 102)
-west, south, east, north = [round(float(c) * 1e7) for c in bbox.split(",")]
-if w > west + 1 or s > south + 1 or e < east - 1 or n < north - 1:
-    sys.exit(f"{path}: terrain does not cover {bbox}")
-# (a country may have come into the area where tiles were left out. Back to fewer countries is fine:
-# what they need is whole)
-left_out = json.loads((gzip.decompress(meta) if meta and h[97] == 2 else meta) or "{}").get("owm:coarser_tiles")
-areas = [[round(float(c) * 1e7) for c in a.split(",")] for a in (left_out or ":").split(":")[1].split(";") if a]
-whole = any(aw <= west and as_ <= south and ae >= east and an >= north for aw, as_, ae, an in areas)
-if left_out and left_out != coarse and not whole:
+def corners(text): return [[round(float(c) * 1e7) for c in box.split(",")] for box in text.split(";") if box]
+# (with room for rounding)
+def holds(a, b): return a[0] <= b[0] + 1 and a[1] <= b[1] + 1 and a[2] >= b[2] - 1 and a[3] >= b[3] - 1
+wanted = corners(boxes)
+header = struct.unpack_from("<4i", h, 102)
+notes = json.loads((gzip.decompress(meta) if meta and h[97] == 2 else meta) or "{}")
+left_out = notes.get("owm:coarser_tiles")
+# What it was cut to. The header has only the one box around everything: with islands the converter
+# notes them all. Not converted, it says nothing of what is missing between them: only one cut to
+# exactly the wanted box is sure to be whole
+cut_to = corners(notes.get("owm:boxes", "")) or [header]
+if not all(any(holds(a, box) for a in cut_to) for box in wanted):
+    if not (cut and all(holds(header, box) for box in wanted)):
+        sys.exit(f"{path}: terrain does not cover {boxes}")
+if not (cut or left_out or "owm:boxes" in notes or len(wanted) == 1 and holds(wanted[0], header)):
+    sys.exit(f"{path}: doesn't say which areas it was cut for")
+# (a country may have come into the area where tiles were left out. Back to fewer countries, or to a
+# map without the islands, is fine: what they need whole is whole)
+def rule(text):
+    zoom, _, areas = (text or ":").partition(":")
+    return zoom, corners(areas)
+(zoom_then, areas), (zoom_now, needed) = rule(left_out), rule(coarse)
+whole = all(any(holds(a, box) for a in areas) for box in wanted)
+same = zoom_then == zoom_now and all(any(holds(a, box) for a in areas) for box in needed)
+if left_out and not whole and not same:
     sys.exit(f"{path}: tiles are left out by another rule: {left_out}")
 PY
 }
@@ -101,7 +117,8 @@ fi
 # (without the converter nothing is left out)
 ((convert)) || COARSE_OUTSIDE=""
 coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}"
-if [[ -z $TILES_REGION && -n "$(find "$RAW" -mtime -7 2>/dev/null)" ]] && check_terrain "$RAW"; then
+# (its name has the boxes)
+if [[ -z $TILES_REGION && -n "$(find "$RAW" -mtime -7 2>/dev/null)" ]] && check_terrain "$RAW" cut; then
   echo "==> Terrain extract of a run that was cut short (kept)"
   # the disk may have filled up since (extract_fits checks before a download)
   part="$(stat -c %s "$OUT.tmp.part" 2>/dev/null || echo 0)"
@@ -113,21 +130,24 @@ if [[ -z $TILES_REGION && -n "$(find "$RAW" -mtime -7 2>/dev/null)" ]] && check_
 else
   leftovers -delete
   area="$(tiles_area)"
-  echo "==> Terrain extract from $URL (${area#--}, z0–$MAXZOOM)"
+  echo "==> Terrain extract from $URL ($(tiles_area_name), z0–$MAXZOOM)"
   # ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
   # resume; on failure just run again. The old file keeps serving until the new one is done.
   EXTRACT_COPY_PERCENT=$copy extract_fits "$(dirname "$OUT")" "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM"
   lean_pmtiles extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
     --download-threads=8
-  [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
+  [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp" cut
   mv "$OUT.tmp" "$RAW"
 fi
 if ((convert)); then
   echo "==> Terrain: coarser height steps at z12"
   [[ -z $COARSE_OUTSIDE ]] || echo "==> tiles left out, whole zoom and areas: $COARSE_OUTSIDE"
-  COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp"
+  # (an outline is cut to none of the boxes)
+  boxes=()
+  [[ -z $TILES_ISLANDS || -n $TILES_REGION ]] || boxes=("$TILES_BOXES")
+  COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp" "${boxes[@]}"
   lean_pmtiles verify "$OUT.tmp"
-  [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
+  [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp" cut
   mv "$OUT.tmp" "$OUT"
 else
   mv "$RAW" "$OUT"

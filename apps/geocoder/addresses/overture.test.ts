@@ -285,6 +285,7 @@ describe("the source notes", () => {
     hr: "Adrese INSPIRE",
     is: "Staðfangaskrá",
     it: "ANNCSU",
+    lu: "BD-Adresses",
     pl: "Państwowy Rejestr Granic",
     pt: "Base Nacional de Moradas",
     si: "Register naslovov",

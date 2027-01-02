@@ -73,7 +73,7 @@ test("a spot on the map can be where the car is, from its menu and from a droppe
 });
 
 test("the car moves to a tap, a dragged pin or the position, only while 'Move' is on", async () => {
-  const app = await openCard({ note: "Row F" }, { position: HERE });
+  const app = await openCard({ note: "Row F" }, { position: null });
   await waitFor(() => card());
   await click(inCard("Move"));
   await tap(app, [6.96, 50.942]);
@@ -82,8 +82,16 @@ test("the car moves to a tap, a dragged pin or the position, only while 'Move' i
   // biome-ignore lint/suspicious/noExplicitAny: the stub's marker, to drag it
   const pin = () => (app.$(".marker.pin") as any).marker;
   await waitFor(() => expect(pin().getLngLat().lng).toBe(6.96));
+  await click(inCard("Use my position"));
+  const dragged = pin();
   await act(async () => {
-    pin().setLngLat([6.961, 50.943]).fire("dragend");
+    dragged.setLngLat([6.961, 50.943]).fire("dragstart");
+  });
+  await app.device.move(HERE);
+  // Replacing the marker before the finger lifts would lose the rest of the drag.
+  expect(dragged.getElement().isConnected).toBe(true);
+  await act(async () => {
+    dragged.fire("dragend");
   });
   expect(remembered()?.lngLat).toEqual([6.961, 50.943]);
 
@@ -94,6 +102,44 @@ test("the car moves to a tap, a dragged pin or the position, only while 'Move' i
   // a tap is a tap on the map again
   await tap(app, SPOT);
   expect(remembered()?.lngLat).toEqual(HERE);
+});
+
+test("a tap while waiting for GPS sets the spot to walk back to", async () => {
+  const ticket = { note: "Level 3", until: "2026-03-10T14:00:00Z" };
+  const app = await openCard(ticket, { mobile: true, position: null, routes: straightRoutes() });
+  await waitFor(() => card());
+  await click(inCard("Move"));
+  await click(inCard("Use my position"));
+  await act(async () => void app.map.setZoom(18));
+  const chosen: [number, number] = [6.9586, 50.9414];
+  await tap(app, chosen);
+  expect(remembered()?.lngLat).toEqual(chosen);
+
+  // The phone finally gets a fix a street away, outside the visible map.
+  const center = app.map.getCenter().toArray();
+  await app.device.move([6.9601, 50.9413], { accuracy: 150 });
+  expect(remembered()).toEqual({ ...PARKED, ...ticket, lngLat: chosen });
+  expect(app.map.getCenter().toArray()).toEqual(center);
+  await click(inCard("Done"));
+
+  const from: [number, number] = [6.954, 50.9413];
+  await app.device.move(from);
+  await click(inCard("Walk back"));
+  await waitFor(async () => {
+    const [asked] = await askedRouter(app);
+    expect(stopsOf(asked)).toEqual([from, chosen]);
+  });
+});
+
+test("Done cancels a pending position even if Move is opened again", async () => {
+  const app = await openCard({}, { position: null });
+  await waitFor(() => card());
+  await click(inCard("Move"));
+  await click(inCard("Use my position"));
+  await click(inCard("Done"));
+  await click(inCard("Move"));
+  await app.device.move(HERE);
+  expect(remembered()).toEqual(PARKED);
 });
 
 test("without a position the car stays where it is", async () => {

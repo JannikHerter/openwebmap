@@ -1,9 +1,9 @@
 # Aerial imagery ("Satellite" layer)
 
-The satellite layer shows **official orthophotos** of the national and state mapping
-agencies — open data, no Esri/Google/Bing. The browser never contacts them: it loads
+The satellite layer shows **open orthophotos** from mapping agencies and individually
+reviewed drone surveys. The browser never contacts them: it loads
 `/api/places/v1/imagery/{z}/{x}/{y}` from our places service (ADR 0008), which picks the
-publisher whose area contains the tile, fetches it from their WMTS/WMS and caches it.
+publisher whose area contains the tile, fetches it from their WMTS, WMS or XYZ service and caches it.
 
 Code: `apps/places/src/imagery.ts` (source list, tile → source, URL building),
 `apps/places/src/imagery-cache.ts` (disk cache), `apps/places/src/imagery-queue.ts` (the queue
@@ -53,20 +53,30 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
   out (Mecklenburg-Vorpommern below zoom 11, Thüringen below 9, Bayern below 7).
 - With a past year picked (NL history), the tiles further out are this overview as well,
   everywhere it covers.
-- Tile zoom 11 showed photos before this overview: the apps' tile URLs now carry `?v=9` (history `?v=5`), so
+- Tile zoom 11 showed photos before this overview: the apps' tile URLs now carry `?v=11` (web history `?v=6`), so
   browsers don't keep showing photos they cached (for up to 7 days, history 30). Bump it
   whenever what a tile URL returns changes.
 
-### Türkiye
+### Türkiye, Armenia and Georgia
 
 The [ESA WorldCover annual composite](https://esa-worldcover.org/en/data-access) fills the
 gaps in BKG along the Aegean and farther east. It is the **2021 median true-colour image**,
-so recent changes on the ground will be missing. It is used only for the overview. At tile
-zooms 8–11, tiles touching 26–45° E, 35.8–42.2° N get WorldCover below BKG, with both
-requested as transparent PNGs where they overlap. A tile may extend beyond Türkiye.
+so recent changes on the ground will be missing. The overview and the
+[tilted map](#ground-colours-in-3d) use it. At tile
+zooms 8–11, we request tiles that touch the Türkiye box (26–45° E, 35.8–42.2° N) or
+the [shared OSM outlines](../../packages/shared/src/countries.ts) of Armenia or Georgia.
+The whole tile shows even where its centre is across a border. Where the mosaics overlap,
+both are transparent PNGs and BKG goes on top.
 Colours can change at the seam and a few missing pixels show the map beneath.
 On 2026-12-27 BKG had no pixels over İzmir or Ankara at z10 and filled the Istanbul tile.
 The composite also covers Van. The year picker uses the same overview.
+
+On 2026-12-28 the WMTS returned detailed 256 px images at Goris (10/643/389),
+Telavi (10/641/380) and Mestia (10/633/376). Checks at the eastern tips of Armenia and
+Georgia and the northern edge of Georgia returned imagery at all four tile zooms.
+The tiles either side of the old request limit at 10/640–641/385 and 10/633/378–379
+had no transparent pixels. The coast near Batumi and a few mountain pixels at Mestia
+were partly transparent.
 
 [Terrascope](https://docs.terrascope.be/Developers/WebServices/OGC/WMTSv2.html) serves the
 true-colour layer directly. Its EPSG:3857 WMTS starts at 8. At 6 and 7 the separate WMS
@@ -74,7 +84,27 @@ timed out over Ankara or showed seams, so those levels keep BKG alone with trans
 the date even though the layer has one year. Its KVP endpoint worked, the advertised
 REST template returned HTTP 400. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 allows caching, modification and commercial redistribution. The credit below includes
-ESA's requested source note for maps.
+ESA's requested source note for maps. [Terrascope's terms](https://terrascope.be/en/terms-use)
+allow use for any lawful purpose provided it does not harm other users or overload the service.
+The three countries share one queue and cache, with at most three concurrent requests
+and four per second on average.
+
+## Ground colours in 3D
+
+The [tilted web map](../map-style.md#tilted-map) requests the current imagery
+with `&ground=1` at tile zooms 15–17. The places service uses the same upstream
+tiles, publisher queues, border handling and cache limits as the Satellite layer.
+Where no photo source covers the tile it crops the Sentinel-2 mosaic from zoom 14.
+At 17 up to 64 tiles share one upstream request. This does not extend the area
+where the Satellite layer offers detailed photos.
+
+`ground.ts` averages 2×2 pixels and groups similar colours into a palette.
+The usual result is a 128×128 PNG. Empty pixels stay transparent. A slightly
+lower alpha on the mosaic tells the renderer that the source cannot distinguish
+individual roofs and trees. A photo the reducer cannot decode, such as a
+progressive JPEG, can pass through unchanged. The derived tiles have their own
+cache keys, separate from the full-size images. The on-screen and print credits
+ask `imagery/sources` for the same coverage with `ground=1`.
 
 ## Sources
 
@@ -115,11 +145,17 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
 | `fo` | Faroe Islands | Umhvørvisstovan, the Faroese Environment Agency | WMS `gis.us.fo/arcgis/services/myndakort/myndakort_fotm/MapServer/WMSServer`, `1` (its newest photos) | its own terms (see below) | Data from the Faroese Environment Agency, Umhvørvisstovan: Myndakort, webservice (Føroyakort terms) | 20–50 cm |
 | `fi-hel-2026` | Helsinki | City of Helsinki | WMS `kartta.hel.fi/ws/geoserver/avoindata/wms`, `Ortoilmakuva_2026_5cm` | [CC BY 4.0](https://kartta.hel.fi/avoindata/dokumentit/HKI_wms-avoin-data-kuvaus.pdf) | © Helsingin kaupunki, kaupunkimittauspalvelut 2026 (tiled, CC BY 4.0) | 5 cm |
+| `fi-esp-2024` | Espoo | City of Espoo | WMS `kartat.espoo.fi/teklaogcweb/wms.ashx`, `Ortokartta_2024` | [CC BY 4.0](https://www.espoo.fi/fi/paikkatiedon-avoin-data) | © Espoon kaupunki, paikkatieto, Espoon ortokartta 2024 (tiled, CC BY 4.0) | 30 cm |
+| `fi-tku-2026` | Turku | City of Turku | WMS `turku.asiointi.fi/TeklaOGCWeb/WMS.ashx`, `Ilmakuva 2026 True ortho` | [CC BY 4.0](https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu) | © Turun kaupunki, Turun ilmakuva 2026 True ortho (tiled, CC BY 4.0) | z19 tested, native resolution unspecified |
 | `se-gbg-2025` | Gothenburg | Göteborgs Stad | WMS `opengeodata.goteborg.se/services/ortofoto/wms/v1`, `orto_2025` | [CC0](https://catalog.goteborg.se/store/6/resource/2689) | Ortofoto 2025, Göteborgs Stad (CC0) | 25 cm |
 | `is-2025` | Eastern Iceland and Öræfi | Náttúrufræðistofnun | WMS `gis.natt.is/mapcache/web-mercator/wms`, `grunnkort-loftmynd` | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/bd0e7245-2f62-4b2a-82c3-3e6e10b7f9ee?language=eng) | Náttúrufræðistofnun 2025, Grunnkort – Loftmynd, 17–22 Aug 2025, Kort.gis.is (tiled, CC BY 4.0) | 25 cm or finer |
+| `is-aku-2021` | Akureyri, Iceland | Náttúrufræðistofnun | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/663a49426049ef00013b842a) | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/f2fd04a5-e4f6-4a98-802b-b3b9077dde43?language=eng) | Drone imagery from Náttúrufræðistofnun – Akureyri, 10–30 Aug 2021, Svarmi · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0) | 15 cm |
+| `is-bud-2022` | Búðardalur, Iceland | Náttúrufræðistofnun | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/6633bbde6049ef00013b8250) | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/1f72f031-d911-4514-be4f-43522aa1677d?language=eng) | Drone imagery from Náttúrufræðistofnun – Búðardalur, 1 Jun 2022 · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0) | 3 cm |
+| `is-hol-2022` | Hólmavík, Iceland | Náttúrufræðistofnun | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/663426676049ef00013b827c) | [CC BY 4.0](https://gatt.natt.is/geonetwork/srv/api/records/e0b4e0b0-7a03-4a52-a336-5f562b725210?language=eng) | Drone imagery from Náttúrufræðistofnun – Hólmavík, 6 Jul 2022 · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0) | ~3 cm |
+| `no-dik-2026` | Dikeveien, Fredrikstad, Norway | Johannes Andersen | [OpenAerialMap XYZ](https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Dikeveien, 19 Jul 2026 · Johannes Andersen, contributors of Open Imagery Network (resampled, CC BY 4.0) | 1.22 m served |
 | `hr-2025` | Eastern and southern Croatia | Državna geodetska uprava | [DOF5 WMS](https://geoportal.dgu.hr/services/inspire/orthophoto_2025_2026/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities), `OI.OrthoimageCoverage` | [Otvorena dozvola](https://data.gov.hr/otvorena-dozvola) | Državna geodetska uprava, DOF5 2025/26 (prilagođeno, Otvorena dozvola) | DOF5, 1:5,000 |
 | `md-2021` | Southern Moldova | AGCC | WMS `geodata.gov.md/geoserver/ows`, `orthophoto:2021_ortofoto_moldova_sud` | No conditions on access and use (see below) | Ortoimagini Sud 2021, AGCC / S.C. Primul Meridian S.R.L. (tiled) | 20 cm |
-| `s2-2021` | Türkiye overview | ESA WorldCover consortium | WMTS `wmts.terrascope.be`, `esa-worldcover-s2rgbnir-10m-2021-v2_tcc` | [CC BY 4.0](https://esa-worldcover.org/en/data-access) | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (tiled, CC BY 4.0) | 10 m |
+| `s2-2021` | Türkiye, Armenia and Georgia overview | ESA WorldCover consortium | WMTS `wmts.terrascope.be`, `esa-worldcover-s2rgbnir-10m-2021-v2_tcc` | [CC BY 4.0](https://esa-worldcover.org/en/data-access) | © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (tiled, CC BY 4.0) | 10 m |
 | `it-2024` | Italy: Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise, Calabria | AGEA (Agenzia per le Erogazioni in Agricoltura) | WMTS `geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_2024/ImageServer/WMTS`, `GoogleMapsCompatible` (row before column), JPEG inside, transparent PNG at the edges, z0–18 | CC BY 4.0 (see below) | Ortofoto 2024: AGEA (tiled, CC BY 4.0) | 20 cm |
 | `it-2023` | Italy: Trentino-Alto Adige, Friuli-Venezia Giulia, Emilia-Romagna, Umbria, Lazio with the Vatican, Campania, Basilicata and San Marino | AGEA | the same with `2023` | CC BY 4.0 (see below) | Ortofoto 2023: AGEA (tiled, CC BY 4.0) | 20 cm |
 | `it-2022` | Italy: Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna | AGEA | the same with `2022` | CC BY 4.0 (see below) | Ortofoto 2022: AGEA (tiled, CC BY 4.0) | 20 cm |
@@ -220,13 +256,67 @@ The maps credit the survey year even when a newer edition is on sale elsewhere.
   names the [14–17 April 2026 survey](https://kartta.hel.fi/paikkatietohakemisto/metadata?id=690).
   The open service has its own licence, separate from custom orders. The photos cover land
   and part of the sea. Some of the transparent PNG contains opaque black padding, cleared as in Spain.
+- **Espoo** (checked 2026-12-28). The [city's open inventory](https://www.espoo.fi/fi/paikkatiedon-avoin-data)
+  gives the 22 May–23 June 2024 dates and 30 cm resolution. Those match
+  [`Ortokartta_2024`](https://kartat.espoo.fi/teklaogcweb/wms.ashx?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities).
+  The rolling layer already serves 2026 and the 5 cm layer requires permission. The
+  [service terms](https://admin.espoo.fi/sites/default/files/2026-11/Paikkatieto%20WMS-ja_WFS-rajapintakuvaukset.pdf)
+  keep open datasets under their CC licence. Credit the city, dataset and date. We crop
+  z18 for z19 and keep Helsinki's newer photos on top where the surveys overlap.
+- **Turku** (checked 2026-12-28). The city's [service metadata](https://www.paikkatietohakemisto.fi/geonetwork/srv/api/records/06ade9f0-7a81-48dd-95cf-daffa000ee3d/formatters/xml)
+  grants CC BY 4.0 for the WMS and lists aerial imagery among its examples. Its endpoint
+  redirects to the [live WMS](https://turku.asiointi.fi/TeklaOGCWeb/WMS.ashx?SERVICE=WMS&REQUEST=GetCapabilities)
+  listing the 2026 true ortho. The [city guide, p. 3](https://www.turku.fi/sites/default/files/document/qgis-ohje-avoimet-paikkatietorajapinnat.pdf#page=3)
+  explicitly includes aerial photographs from different years in this free service, without
+  login or contract. Both cities' WMS declare no fees or access constraints. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+  allows commercial use, caching, adaptation and redistribution with attribution. Both apps
+  link the surveys and licence and mark the tiling.
 - **Gothenburg**. The [city WMS](https://opengeodata.goteborg.se/services/ortofoto/wms/v1?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities)
-  is CC0. We pin 2025. The western islands are only partly covered. Here and in Iceland we
+  is CC0. We pin 2025. The western islands are only partly covered. Here and for Iceland’s 2025 survey we
   stop upstream at z18 (about 32 and 25 cm per pixel respectively) and crop for z19.
 - **Iceland**. All 17,211 records in the [download index](https://gis.natt.is/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=loftmyndir:grunnkort_loftmynd_nidurhal&propertyName=dags&outputFormat=csv)
   date from 17, 20, 21 or 22 August 2025. The [open data terms](https://www.natt.is/en/resources/open-data)
   apply. The WMS accepts 1.3.0 and sends PNG even for a JPEG request. Check the index, credit
   and footprint again when the rolling layer grows, and change the cache id.
+- **Iceland’s drone flights** (checked 2026-12-28). The three institute records in the table
+  each link their own OpenAerialMap upload and specify the required source line and
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The grant covers commercial use,
+  server and client copies, processing, redistribution and print. Follow the
+  [institute’s attribution rules](https://www.natt.is/en/resources/open-data) and
+  [OpenAerialMap terms](https://openaerialmap.org/legal/). Credit Svarmi for Akureyri’s public
+  15 cm product and the uploader Landmælingar Íslands and Open Imagery Network contributors
+  on all three. The dates are flight dates. The map stops at z19 (about 12 cm per pixel here).
+  The [drone WMS](https://gatt.natt.is/geonetwork/srv/api/records/5b03d33a-8b31-4f01-9b34-e9c64f8d8133?language=eng)
+  combines five surveys without a date selector. To keep the dates and rights tied to the
+  actual images, use only the three pinned XYZ paths from the mirror records (`properties.tms`).
+  They redirect to HOT’s tile service. The separate `/wmts` capability URLs returned 503.
+  Leave the newer `is-2025` above them. All four share three slots and four requests per
+  second on average. Fetch on demand only, keeping licensed copies in the usual bounded cache.
+  Before changing a raster, recheck both records, dates and grants, retrace and change its cache id.
+
+  Run `python3 scripts/data/imagery-coverage-wms.py --drones <directory>` with rasterio and
+  shapely 2. For Iceland a fresh directory saves the metadata and nine z12 tiles. The masks include two
+  overview pixels of margin clipped to the rotated raster footprints. Even inside the bounding
+  box a corner can return 404 (Búðardalur 19/230465/136038). Trace edges in the native
+  projection before transforming to WGS84 (Akureyri 19/235797/134215). Skip the usual 550 m
+  extension. The tiles themselves supply the exact edges, including
+  holes. At 17/57642/33495 in Hólmavík the PNG had 2,548 transparent pixels. In Akureyri
+  17/58949/33515 was a full JPEG and 14/7364/4194 was entirely transparent.
+- **Norway** (checked 2026-12-28). The [Dikeveien record](https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028)
+  names Johannes Andersen as both contributor and provider. It records a DJI Matrice 4E
+  flight on 19 July 2026 and upload that evening. [OpenAerialMap’s terms](https://openaerialmap.org/legal/)
+  authorise CC BY 4.0 licensing with Open Imagery Network credit. This covers commercial
+  redistribution, processing and print. The [NSM map](https://registrering.sensor.nsm.cloudgis.no/)
+  showed no restriction intersecting the raster. [Road works](https://bypakkenedreglomma.no/arbeid-i-dikeveien/)
+  were under way that summer.
+
+  Only the reviewed XYZ raster is enabled. Cap requests at z16 (about 1.22 m per pixel here)
+  and cut those tiles for z17–19. The original is 2.74 cm. No faces or plates were readable
+  in the z16 tiles. The `--drones` script above checks the z12 outline against z16 alpha
+  and keeps only z19 crops with photos. The 57 upstream tiles across z12–16 share Iceland’s
+  request budget. Respect the one-hour public cache lifetime including CDN age, disk and
+  client time. Refetch on expiry and never serve stale. Repeat the rights, privacy and mask
+  checks and change the cache id before replacing the survey.
 - **Croatia**. The [agency](https://geoportal.dgu.hr/cms/podaci-i-servisi/) lists a separate
   anonymous service. Its capabilities explicitly apply the [open licence](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html)
   to both data and service. It allows commercial redistribution and changes. The credit links the
@@ -242,7 +332,7 @@ The maps credit the survey year even when a newer edition is on sale elsewhere.
   The southern tip stays on the map.
 
 To refresh these outlines, run `python3 scripts/data/imagery-coverage-wms.py` in a Python
-environment with rasterio and shapely 2. Optionally supply a fresh directory to save the six
+environment with rasterio and shapely 2. Optionally supply a fresh directory to save the eight
 PNG responses for a repeat run. The script traces valid image pixels and splits around
 larger holes so the proxy can use transparent tiles there. Verify the edges against close-ups
 and update ids and dates before publishing a new edition.
@@ -295,6 +385,13 @@ Where there are no photos, France paints white and Poland paints black, even in 
 tile (`png.ts` `clearCollar`, ~20 ms a tile): squares of 8×8 px of exactly that colour, all of
 nearly that colour connected to them or to the transparent part, and the outermost 2 px of the
 photo, which are blended with it.
+
+Espoo and Turku return PNG even for JPEG requests. Both can leave part of the last row
+or column white or transparent, including inside the survey. We request 272 × 272 PNGs
+at the same ground resolution and keep the central 256 × 256 pixels. At survey edges we
+clear padding before cropping. Espoo can return solid white beyond the photos. Turku
+paints black inside the raster and white beyond it, both on tile 12/2299/1179.
+The outline generator also excludes the thin grey line between those backgrounds.
 
 Tiles stored before a source got its `collar` keep the line for up to 30 days; deleting
 `imagery/<source>/t*` and the files in `imagery/stacked/` with its name brings new ones (Saxony's,
@@ -365,12 +462,12 @@ and Rheinland-Pfalz edge samples at z12 had transparent pixels outside the sheet
   | Lithuania | The [service](https://www.geoportal.lt/arcgis/rest/services/NZT/ORT10LT_2021_2023/MapServer): "Be sutikimo publikuoti duomenis, naudoti paslaugą kitose aplikacijose draudžiama" (not in other applications without consent). The files to download are CC BY 4.0, but we don't host photos |
   | Latvia | [LGIA](https://www.lgia.gov.lv/en/wms-servisi): photos since 2010 only with "authorized access", since 2019 after signing a licence; open without it is 2007–2008 |
   | Slovakia | The [WMS](https://www.gku.sk/gku/produkty-sluzby/zbgis/wms.html) is CC BY 4.0. Back after maintenance, but 7 of 14 tile requests timed out on 28 December. Retest with `IMAGERY_ENABLE=sk-2025`. |
-  | Norway | [Norge digitalt](https://www.geonorge.no/Geodataarbeid/Norge-digitalt/Avtaler-og-maler/Norge-digitalt-lisens/): for its members, not open |
+  | Norway outside the Dikeveien survey | [Norge digitalt](https://www.geonorge.no/Geodataarbeid/Norge-digitalt/Avtaler-og-maler/Norge-digitalt-lisens/): for its members, not open |
   | Sweden outside Gothenburg | The [national view service](https://geotorget.lantmateriet.se/geodataprodukter/ortofoto-visning-api) requires ordering. No open proxy rights verified. |
   | Ireland | [Tailte Éireann](https://tailte.ie/map-shop/map-licences-and-copyright/) requires permission. OPW publishes separate coastal archives. |
   | United Kingdom | No open photos of the whole country; the Environment Agency's are patches, without a mosaic service |
   | Greece | The [Hellenic Cadastre](https://ktimatologio.gov.gr/citizenwebapp/Orthophotographs_Page.aspx) prohibits commercial use of its viewer and WMS. |
-  | Denmark, Finland outside Helsinki | Open, but only with a (free) API key |
+  | Denmark, Finland outside the Helsinki, Espoo and Turku surveys | Open, but only with a (free) API key |
 
 - Over sea and outside every area: no imagery (an empty transparent tile, so the basemap shows; not a 404, which MapLibre would log as an error).
 
@@ -418,11 +515,12 @@ and Rheinland-Pfalz edge samples at z12 had transparent pixels outside the sheet
   keeps no list of files: 5 MB of memory at 100,000 files, where the list it kept before took
   28 MB (measured 2026-12-23; it would have been ~280 MB at a million). On 2026-12-23
   production held 24,000 tiles, 475 MB.
-- **Politeness**: per publisher (its host: Italy's three years are one) at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
+- **Politeness**: per publisher (host or shared group for mirrors) at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
   and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket);
   a small one less (`limits` in `IMAGERY_SOURCES`: the Faroe Islands 4 parallel, 5 requests/s).
-  Where a host has several sources, one gets at most two slots less than the host (4 of 6), so
-  that one that hangs doesn't hold up the others.
+  On a shared host each source leaves two slots free for the others (4 of 6).
+  Iceland shares its smaller budget across hosts. A single survey may use all three
+  slots so a cold map view can load before the queue expires.
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
   scraping through us can't flood a state WMS. After 5 failures in a row a source is paused
   for a minute, the others of its host go on. Concurrent requests for the same tile share one upstream fetch. Turns go in
@@ -493,7 +591,7 @@ where the larger image shows the same photo in the same place:
 | de-ni | never | 4–8 % softer at z12–15, 2–9 % sharper at z17 |
 | de-mv | never | one watermark per image: 7 of 8 tiles would lose theirs |
 | de-be, eu-s2 | never | progressive JPEGs, which can't be cut this way |
-| cz, si, sk-2025, ee, es, pt-2025, fo, fr, de-sl, fi-hel-2026, se-gbg-2025, hr-2025, md-2021, is-2025 | never | not compared yet |
+| cz, si, sk-2025, ee, es, pt-2025, fo, fr, de-sl, fi-hel-2026, fi-esp-2024, fi-tku-2026, se-gbg-2025, hr-2025, md-2021, is-2025 | never | not compared yet |
 | nl, be-vlg, lu, ch, at, pl, it-…, s2-2021 | never | WMTS: fixed tiles |
 
 ## New photos of a source

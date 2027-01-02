@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Place } from "../search/photon.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
 
@@ -92,17 +92,29 @@ describe("buildingAt", () => {
   ];
   const tower = ring(9.4011, 48.2329, 9.40112, 48.23292);
   const church = outline[0] ?? [];
+  const behind = ring(9.4015, 48.2332, 9.4017, 48.2335);
+  const base = { x: 10, y: 80 };
+  const queryRenderedFeatures = vi.fn((point) => [
+    { properties: { kind: "building_part" }, geometry: { type: "Polygon", coordinates: tower } },
+    { properties: { kind: "building" }, geometry: { type: "Polygon", coordinates: behind } },
+    // The church outline is flat when its parts are drawn.
+    ...(point === base
+      ? [{ properties: { kind: "building" }, geometry: { type: "Polygon", coordinates: church } }]
+      : []),
+  ]);
   const map = {
     getZoom: () => 18,
     getLayer: () => ({}),
-    queryRenderedFeatures: () => [
-      { properties: { kind: "building_part" }, geometry: { type: "Polygon", coordinates: tower } },
-      { properties: { kind: "building" }, geometry: { type: "Polygon", coordinates: church } },
-    ],
+    getLayoutProperty: () => "visible",
+    project: () => base,
+    queryRenderedFeatures,
   } as unknown as maplibregl.Map;
 
-  it("is the whole building, not a part of it", () => {
-    expect(buildingAt(map, { x: 10, y: 10 })).toEqual([church]);
-    expect(houseIn([house], buildingAt(map, { x: 10, y: 10 }) ?? [])).toBe(house);
+  it("looks up the tower’s own church, even when the tap hits another house behind it", () => {
+    const hit = buildingAt(map, { x: 10, y: 10 }, neighbour.lngLat);
+    expect(queryRenderedFeatures).toHaveBeenCalledWith([10, 10], { layers: ["owm-buildings-3d"] });
+    expect(hit?.lngLat[0]).toBeCloseTo(9.40111, 6);
+    expect(hit?.lngLat[1]).toBeCloseTo(48.23291, 6);
+    expect(houseIn([neighbour, house], hit?.outline ?? [])).toBe(house);
   });
 });

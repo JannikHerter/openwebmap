@@ -28,6 +28,7 @@ async function openPlan(plan: typeof connections, url = KOELN) {
     // German: 24-hour times
     stored: { language: "de" },
     timeZone: "Europe/Berlin",
+    now: "2026-11-20T17:45:00Z",
     routes: { ...driveRoutes, [PLAN]: plan },
   });
   await waitFor(() => expect(app.$(".itinerary-option")).not.toBeNull());

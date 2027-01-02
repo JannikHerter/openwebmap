@@ -18,7 +18,7 @@ data class BreakdownPart(val key: String, val meters: Double)
 data class RoadBreakdown(
     val surface: List<BreakdownPart>,
     val roads: List<BreakdownPart>,
-    /** On foot: metres per SAC hiking grade (`SAC_KEYS`). */
+    /** Metres per SAC hiking grade for walks and rides (`SAC_KEYS`). */
     val difficulty: List<BreakdownPart>,
     /** The hardest SAC grade on the way: 0 none, 1 = T1 … 6 = T6. */
     val hardestSac: Int,
@@ -100,6 +100,13 @@ const val MISSED_STOP_M = 200.0
 const val CUT_OFF_M = 500.0
 
 /**
+ * A stop outside our countries (or at sea) and this far from its route has none of our roads: the
+ * router took the nearest one, up to 35 km away, in another country (Kaliningrad's in Poland). In our
+ * countries such a stop is a hut or a glacier, and the road nearest to it the right answer.
+ */
+const val NO_ROAD_M = 5000.0
+
+/**
  * A stop the route doesn't get to: its position in the trip's points (0 = the start), what is left,
  * and that as a straight line, from where the route reaches it to the stop itself.
  */
@@ -137,10 +144,10 @@ fun Place.toReach(roundTripPoint: String): LngLat? = lngLat.takeUnless { isPin &
 fun gapsAhead(route: Route, waypoints: List<Place>, roundTripPoint: String = ""): List<List<LngLat>> =
     missedStops(route, waypoints.mapIndexed { i, w -> if (i == 0) null else w.toReach(roundTripPoint) }).map { it.line }
 
-/** Parts of a hike by SAC grade: none (roads, plain paths), T1, T2, T3 or harder (4 series). */
+/** The four groups in the difficulty chart are ungraded, T1, T2 and T3 or harder. */
 val SAC_KEYS = listOf("sac0", "sac1", "sac2", "sac3")
 
-/** An edge's part of a hike's difficulty bar. */
+/** An edge's part of the difficulty bar. */
 internal fun sacPart(e: EdgeKinds): String = SAC_KEYS[(e.sac_scale ?: 0).coerceIn(0, 3)]
 
 /** The hardest SAC grade along the edges: 0 none, 1 = T1 … 6 = T6. */

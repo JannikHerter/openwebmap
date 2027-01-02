@@ -28,7 +28,12 @@ class NearbyFeedTest : ViewModelTestBase() {
         http.on("/api/search/reverse") { ok(File("src/androidTest/assets/fixtures/nearby-fuel.json").readText()) }
         http.on(feed) {
             gate.await()
-            ok("""{"stations":[{"id":"mtsk:new","name":"Near","lngLat":[6.9588,50.941],"prices":{"e10":1.719}}]}""")
+            ok(
+                """{"stations":[
+                    {"id":"mtsk:new","name":"Near","lngLat":[6.9588,50.941],"prices":{"e10":1.719}},
+                    {"id":"mtsk:total","name":"Total","lngLat":[6.9621,50.9314],"prices":{"e10":1.689}}
+                ]}""",
+            )
         }
         vm.viewModelScope.launch { vm.camera.collect { moves += it } }
         idle()
@@ -62,15 +67,17 @@ class NearbyFeedTest : ViewModelTestBase() {
         val parking = "/api/places/v1/parking"
         http.on("/api/search/reverse") { ok("""{"features":[]}""") }
         http.on(parking) {
-            ok("""{"sites":[{"id":"rdw:a","name":"Garage","lngLat":[6.406,50.5178],"free":12}]}""")
+            ok("""{"sites":[{"id":"city:star.A","source":"city","name":"P+R Nord","lngLat":[6.406,50.5178],"free":12,"standardSpacesFor":"STAR"}]}""")
         }
         vm.onViewChanged(center, 16.0, boxAround(center, 500.0))
         vm.openCategory(Category.PARKING)
         idle()
         val ui = vm.ui.value
         assertEquals(Load.DONE, ui.categoryLoad)
-        assertEquals("rdw:a", ui.categoryPlaces.single().id)
-        assertEquals(12, ui.categoryLive.getValue("rdw:a").free)
+        assertEquals("city:star.A", ui.categoryPlaces.single().id)
+        val count = ui.categoryLive.counts(emptySet()).getValue("city:star.A")
+        assertEquals(12, count.free)
+        assertEquals("STAR", count.standardSpacesFor)
         assertEquals(2, http.to(parking).size)
         assertTrue(http.to(parking).all { it.param("cachedBbox") != null && it.param("bbox") == null })
     }
@@ -102,7 +109,7 @@ class NearbyFeedTest : ViewModelTestBase() {
         idle()
         assertEquals(Load.DONE, vm.ui.value.categoryLoad)
         assertFalse(vm.ui.value.categoryParkingCachedOnly)
-        assertEquals(12, vm.ui.value.categoryLive.getValue("rdw:a").free)
+        assertEquals(12, vm.ui.value.categoryLive.counts(emptySet()).getValue("rdw:a").free)
         assertTrue(http.to(parking).isNotEmpty())
         assertTrue(http.to(parking).all { it.param("bbox") != null && it.param("cachedBbox") == null })
 
@@ -114,7 +121,7 @@ class NearbyFeedTest : ViewModelTestBase() {
     @Test
     fun `a station opened before prices arrive waits for the area response`() {
         val gate = openList()
-        val place = vm.ui.value.categoryPlaces.first()
+        val place = vm.ui.value.categoryPlaces.single { it.name == "Total" }
         vm.showPlace(place)
         val prices = vm.viewModelScope.launch { vm.refreshLive(place) }
         idle()
@@ -124,7 +131,9 @@ class NearbyFeedTest : ViewModelTestBase() {
         idle()
         assertTrue(prices.isCompleted && !prices.isCancelled)
         assertEquals(1, http.to(feed).size)
-        assertTrue(vm.ui.value.placeExtras.live != null)
+        val fuel = checkNotNull(vm.ui.value.placeExtras.live.fuel)
+        assertEquals("mtsk:total", fuel.id)
+        assertEquals(1.689, fuel.prices.getValue("e10"), 0.0)
     }
 
     @Test

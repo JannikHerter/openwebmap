@@ -8,6 +8,7 @@ import { type Context, Hono } from "hono";
 import { compress } from "hono/compress";
 import { etag } from "hono/etag";
 import { LineIndex } from "./along.ts";
+import { archiveRoutes } from "./archive-feed.ts";
 import type { LiveTrafficStatus } from "./live-traffic.ts";
 import type { Matcher } from "./matcher.ts";
 import { acceptsGzip, type CachedBody, ResponseCache } from "./response-cache.ts";
@@ -52,11 +53,15 @@ export function createApp(deps: {
   state: TrafficState;
   live: { readonly status: LiveTrafficStatus };
   matcher: Matcher;
+  graphKnown?: () => boolean;
   limits?: { requests: RateLimiter; sources: RateLimiter };
   cache?: ResponseCache;
 }): Hono {
   const { state, live, matcher } = deps;
   const app = new Hono();
+
+  // before the compression: the archive asks for a lot, over the local network
+  app.route("/internal/archive", archiveRoutes(state));
 
   app.use("*", compress());
 
@@ -97,6 +102,17 @@ export function createApp(deps: {
     });
 
   app.get("/health", (c) => c.json({ ok: true }));
+
+  // The gateway asks before a live search. It needs no route coordinates for this.
+  app.get("/routing-traffic", (c) => {
+    const missing = deps.graphKnown?.() === false ? undefined : live.status.missingSources;
+    c.header("Cache-Control", "no-store");
+    c.header(
+      "X-Owm-Traffic-Missing",
+      missing ? state.routingLoading(missing).join(",") || "none" : "*",
+    );
+    return c.body(null, 204);
+  });
 
   app.get("/v1/sources", (c) => {
     const body: SourcesResponse & {

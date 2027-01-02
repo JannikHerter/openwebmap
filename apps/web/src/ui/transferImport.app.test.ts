@@ -4,7 +4,17 @@ import { takeShare } from "../lib/shareTarget.ts";
 import { transferLink } from "../lib/transfer.ts";
 import { MAX_SAVED } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
-import { box, button, click, later, openApp, screen, waitFor, within } from "../test/app.tsx";
+import {
+  box,
+  button,
+  click,
+  goBack,
+  later,
+  openApp,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 
 const DOM: Place = { id: "n1", name: "Kölner Dom", lngLat: [6.958, 50.941] };
 const STATION: Place = { id: "n2", name: "Hauptbahnhof", lngLat: [6.959, 50.943] };
@@ -30,6 +40,24 @@ test("saved places move to another device with a link", async () => {
   await click(within(ask).getByRole("button", { name: "Add" }));
   expect(saved()).toMatchObject([{ name: "Kölner Dom", lngLat: DOM.lngLat }]);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a transfer pasted into an open map tab asks again after Cancel", async () => {
+  const link = new URL((await transferLink([STATION], ORIGIN)) ?? "");
+  await openApp("/#map=12/50.941/6.958");
+  const map = location.href;
+  location.hash = link.hash;
+  const ask = await asks();
+  expect(ask.textContent).toContain(STATION.name);
+  expect(location.hash).not.toContain("import=");
+  await click(within(ask).getByRole("button", { name: "Cancel" }));
+  expect(saved()).toEqual([]);
+  await goBack();
+  expect(location.href).toBe(map);
+
+  location.hash = link.hash;
+  await click(within(await asks()).getByRole("button", { name: "Add" }));
+  expect(saved()).toMatchObject([{ name: STATION.name }]);
 });
 
 test("a transfer link asks once, however late its second answer comes", async () => {

@@ -1,5 +1,5 @@
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { cleanName, listsOf, withLists } from "../place/lists.ts";
+import { cleanName, withLists } from "../place/lists.ts";
 import { OVERTURE_ID, overtureRef, overtureTagsFromRef } from "../place/overture.ts";
 import {
   MAX_NOTE,
@@ -81,7 +81,7 @@ export function makeItem(from: {
     name: name || `${lngLat?.[1].toFixed(5)}, ${lngLat?.[0].toFixed(5)}`,
     ...(lngLat ? { lngLat } : {}),
     extra: {
-      ...withLists({} as SavedPlace, lists),
+      ...withLists({}, lists),
       ...from.extra,
       ...(address ? { address } : {}),
       ...(note ? { note } : {}),
@@ -93,6 +93,7 @@ export function makeItem(from: {
 export function ownProps(p: SavedPlace): Record<string, string | string[]> {
   const overture = overtureRef(p);
   return {
+    ...(p.approximate ? { approximate: "1" } : {}),
     ...(p.category ? { category: p.category } : {}),
     ...(p.osm ? { osm: osmId(p.osm) } : {}),
     // a place from Overture Maps: "<source>/<id>"
@@ -107,13 +108,13 @@ export function ownProps(p: SavedPlace): Record<string, string | string[]> {
 
 /** … and reads them back. */
 export function fromOwnProps(props: Record<string, unknown>): Partial<SavedPlace> {
-  const extra: Partial<SavedPlace> = {};
   const more = Array.isArray(props.moreLists) ? props.moreLists : [];
   const lists = [props.list, ...more].map((l) => (typeof l === "string" ? cleanName(l) : ""));
-  Object.assign(extra, withLists({} as SavedPlace, lists.filter(Boolean)));
+  const extra: Partial<SavedPlace> = withLists({}, lists.filter(Boolean));
   const ownLabel = typeof props.ownLabel === "string" ? props.ownLabel : "";
   if (props.label === "home" || props.label === "work") extra.label = props.label;
   else if (cleanName(ownLabel)) extra.ownLabel = cleanName(ownLabel, MAX_OWN_LABEL);
+  if (props.approximate === "1") extra.approximate = true;
   const category = text(props.category, 100);
   if (category) extra.category = category;
   const osm = /^([nwr])(\d{1,15})$/.exec(typeof props.osm === "string" ? props.osm : "");
@@ -132,12 +133,31 @@ function idOf({ extra }: ImportItem, [lon, lat]: LngLat): string {
   return overture ? `overture:${overture}` : `pin:${lon.toFixed(6)},${lat.toFixed(6)}`;
 }
 
+/** A degree of latitude is over 100 km. A match can be at most one band away. */
+const BAND_DEG = SAVED_MATCH_M / 100_000;
+const band = ([, lat]: LngLat) => Math.floor(lat / BAND_DEG);
+
+/** Include neighbours here so each band's candidates stay in saved order. */
+function byLatitude(saved: SavedPlace[]) {
+  const nearby = new Map<number, Place[]>();
+  for (const p of saved) {
+    const row = band(p.lngLat);
+    for (const key of [row - 1, row, row + 1]) {
+      const group = nearby.get(key);
+      if (group) group.push(p);
+      else nearby.set(key, [p]);
+    }
+  }
+  return nearby;
+}
+
 /**
  * The items that have a place, as saved ones. `saved`: what is saved already. A place of the same
  * name at the same spot there is the one that is meant, under whatever id.
  */
 export function toSaved(items: ImportItem[], saved: SavedPlace[] = []): SavedPlace[] {
   const names = new Map(saved.map((p) => [p.id, p.name]));
+  let nearby: Map<number, Place[]> | undefined;
   return items.flatMap((item) => {
     const { name, extra, found, lngLat } = item;
     if (found) {
@@ -147,26 +167,27 @@ export function toSaved(items: ImportItem[], saved: SavedPlace[] = []): SavedPla
     if (!lngLat) return [];
     let id = idOf(item, lngLat);
     const place: SavedPlace = { id, name, lngLat, ...extra };
+    if (item.approximate) place.approximate = true;
     if (id.startsWith("pin:")) {
       // (two shops in one building of a spreadsheet are two places)
       const other = names.get(id);
       if (other !== undefined && other !== name) id += `:${name}`;
       names.set(id, name);
-      const same = item.approximate ? undefined : saved.find((p) => isAt(p, name, lngLat));
+      let same: Place | undefined;
+      if (!place.approximate) {
+        nearby ??= byLatitude(saved);
+        same = nearby.get(band(lngLat))?.find((p) => isAt(p, name, lngLat));
+      }
       return [{ ...place, id: same?.id ?? id, ...(same?.osm ? { osm: same.osm } : {}) }];
     }
     return [place];
   });
 }
 
-/** (the latitude first: thousands of places are compared with thousands) */
 const isAt = (p: Place, name: string, at: LngLat) =>
-  Math.abs(p.lngLat[1] - at[1]) < 0.001 &&
+  Math.abs(p.lngLat[1] - at[1]) < BAND_DEG &&
   distanceM(p.lngLat, at) < SAVED_MATCH_M &&
   sameName(p.name, name);
 
 const definedOnly = (p: { [K in keyof SavedPlace]: SavedPlace[K] | undefined }) =>
   Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as unknown as SavedPlace;
-
-/** On which list an item is shown for review: its first ("" for none). */
-export const listOf = (item: ImportItem): string => listsOf(item.extra)[0] ?? "";

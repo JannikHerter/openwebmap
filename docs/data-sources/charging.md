@@ -4,7 +4,7 @@ Place cards of charging stations and the "Charging" nearby list show **live avai
 per plug ("CCS · 150 kW DC · 2 of 4 free") and, where the operator publishes it, the
 **ad-hoc price** ("Without a contract: €0.79/kWh"). The places service
 (`apps/places/src/charging`) polls the feeds, keeps them in memory (packed, in 0.05° cells: [hosting.md](../hosting.md#places-memory)) and answers
-`GET /api/places/v1/charging?bbox=w,s,e,n`. The bbox is at most 0.25 square degrees, so the
+`GET /api/places/v1/charging?bbox=w,s,e,n&sources=ndw,chargy,…`. The bbox is at most 0.25 square degrees, so the
 endpoint is no bulk download. The app matches an OSM charging station to the nearest feed
 location within 60 m. Browsers never contact the operators.
 
@@ -13,9 +13,7 @@ an optional `near=lon,lat` inside the box. Android splits a larger Nearby search
 and sends the same search centre for both halves, on their shared edge.
 
 Both charging endpoints take `&sources=ndw,chargy,…`: the publishers the client can credit.
-Without it they answer with those known before BFE (`ndw,chargy,ocpdb,bnetza`), so an
-Android build from before Switzerland never shows a Swiss site as "Source: bfe" instead of
-the author, title and link BFE's terms ask for. A new publisher is added to the clients'
+Without it neither endpoint returns any locations. A new publisher is added to the clients'
 lists (web: `charging/sources.ts` `CREDITED`, Android: `Charging.kt` `CHARGING_SOURCE_IDS`) with its
 credit line.
 
@@ -135,6 +133,15 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
     ("€0.47–€0.57/kWh").
   - 60 % of the sites have a price (2026-12-09; e-clearing.net's 14,000 sites have none: all
     its tariffs are net without a VAT rate).
+- **Register coordinates**. Some operators supply a city centre for a street several
+  kilometres away. For postcodes with at least five rows we leave out points over 15 km
+  from the median position. In urban districts (`Kreisfreie Stadt`, `Stadtkreis`) we also
+  leave out points over 5 km away if the same street and house number plus two other
+  numbers on that street appear within 2 km of the median. We use the first number of
+  a range. Villages can share a postcode and repeat street names, so they keep the wider
+  limit. We never move a charger to another site's coordinates. The 2026-12-08 register
+  lost four listings under the urban rule, including one in central Cologne whose
+  address the register also places 6.7 km away.
 - **Register duplicates**: a register entry (rows of one site merged: only when all have ids)
   is left out when every point has an EVSE id and the
   OCPDB has all of them within 1 km (only a third of the register's points carry one, often in
@@ -546,7 +553,7 @@ With "Electric car" and a range in the route options (URL `ev=<km>`), the direct
 plans charging stops (`apps/web/src/directions/ev.ts`):
 
 - The driver says how full the battery is at the start ("Charge at departure", 100 % unless
-  changed) and how much must be left at every charger and at the destination ("Keep at least",
+  changed) and how much they want left at every charger and at the destination ("Keep at least",
   20 %). The reserve is remembered on the device, the charge is not: it is today's. A link has
   both when they differ from these (`evs=`, `evr=`), as its stops were planned with them.
 - A stop is looked for in the last 40 % of the way the car gets without touching the reserve. It
@@ -557,12 +564,22 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
 - With less than twice the reserve at the start, up to half of the charge may be used to get to
   the first charger, if there is none before. The plan says when the charge may drop below the
   reserve.
-- What the car uses on the way is a range ([below](#what-a-trip-uses)). The stops are planned for
-  its upper end, so the reserve is kept on a drive that uses much too.
+- What the car uses on the way is a range ([below](#what-a-trip-uses)). The planner uses its
+  upper end to aim for the requested reserve. A charger already on the route can also be
+  within reach even if the car arrives there below the reserve.
 - Each stop shows the charge on arrival as a range and the one to drive on with, in steps of 5 %,
   and the time in steps of 5 minutes. Charging takes what the next leg needs, at the charger's
   power up to 150 kW, above 80 % at 50 kW at most.
-- Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
+- A stay set by the driver limits how long the car can charge. The plan compares the stay with
+  the unrounded time needed, shows any extra minutes needed to keep the reserve, and carries
+  only the charge that fits to the next leg. Without a known power it cannot verify a timed
+  stop. In either case it withholds the arrival estimate until the plan works. Charging during
+  a stay adds no time to that stay.
+- The trip total in the charging plan counts scheduled waits. A charge can fit into the wait
+  for a pickup at the same stop, or leave less time to wait at a later stop. Both ends of the
+  estimate use the trip's timetable. If the router omits leg times needed to work out a wait,
+  the plan shows the estimated battery on arrival without a trip total.
+- Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50&sources=ndw,chargy,…`
   (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)
   within 1.5 km of the route, the most powerful first, then the nearest; ones the live

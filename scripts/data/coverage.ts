@@ -118,6 +118,7 @@ const NOTED: Record<"charging" | "fuel" | "parking" | "air", Record<string, Cell
     pl: "part",
   },
   air: {
+    am: "part", // AirGradient, indicative outdoor sensor points only
     ...Object.fromEntries(NETWORKS.map((n) => [n.country.toLowerCase(), "part" as const])),
     ...Object.fromEntries(EEA_COUNTRIES.map((c) => [c, "part" as const])),
     be: "whole",
@@ -191,6 +192,7 @@ const PHOTO_NOTES: Record<string, Cell> = {
   hr: "part", // east and south
   is: "part", // east and Öræfi
   md: "part", // south
+  no: "part", // one drone survey
   se: "part", // Gothenburg
   va: "whole", // in Lazio's
 };
@@ -207,7 +209,7 @@ function regionLists(): { served: string[]; timetables: string[] } {
 }
 
 /** Notices only or partial predictions even when the timetable covers the country. */
-const PARTIAL_REALTIME = new Set(["cz", "de", "hu", "lu", "no", "pt"]);
+const PARTIAL_REALTIME = new Set(["cz", "de", "fi", "hu", "lu", "no", "pt"]);
 
 interface Feed {
   country: string;
@@ -333,8 +335,7 @@ export function table(rows = coverage()): string {
 }
 
 /** How many countries have what. */
-function sum(): string {
-  const rows = coverage();
+function sum(rows: ReturnType<typeof coverage>): string {
   const count = (i: number, kind: Cell) => rows.filter((r) => r.cells[i] === kind).length;
   return [
     `Of ${rows.length} countries:`,
@@ -342,15 +343,16 @@ function sum(): string {
   ].join("\n");
 }
 
-export function withTable(doc: string): string {
+export function withTable(doc: string, rows?: ReturnType<typeof coverage>): string {
   const [before, rest] = doc.split(START);
   const after = rest?.split(END)[1];
   if (before === undefined || after === undefined)
     throw new Error(`${DOC}: no place for the table`);
-  return `${before}${START}\n\n${table()}\n\n${END}${after}`;
+  return `${before}${START}\n\n${table(rows)}\n\n${END}${after}`;
 }
 
 if (import.meta.main) {
-  writeFileSync(DOC, withTable(readFileSync(DOC, "utf8")));
-  console.log(sum());
+  const rows = coverage();
+  writeFileSync(DOC, withTable(readFileSync(DOC, "utf8"), rows));
+  console.log(sum(rows));
 }

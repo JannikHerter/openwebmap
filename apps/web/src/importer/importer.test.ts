@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { crc32, deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { mergePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
+import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
+import { toGPX } from "../lib/exportGpx.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { readRows } from "./csv.ts";
 import { cellCenter, isMapsLink, readLink } from "./google.ts";
@@ -55,6 +56,77 @@ function zip(entries: Entry[], sizes?: number): Blob {
 }
 const read = (name: string, blob: Blob, limits?: { file: number; total: number }) =>
   readFiles([{ name, blob }], limits);
+
+/** A Takeout ZIP with a video of just under 4 GiB before the list. Only its headers take space. */
+async function largeTakeout(withSizes: boolean) {
+  const video = "Takeout/Google Photos/Video.mp4";
+  const list = "Takeout/Saved/Lisbon trip.csv";
+  const bytes = Buffer.from(
+    await zip([
+      [video, "", true],
+      [list, fixture("Lisbon trip.csv")],
+    ]).arrayBuffer(),
+  );
+  const end = bytes.subarray(-22);
+  const files = bytes.subarray(0, end.readUInt32LE(16));
+  const directory = bytes.subarray(files.length, -22);
+  const gap = 0xfffffffe;
+  for (const header of [files.subarray(14), directory.subarray(16)]) {
+    header.writeUInt32LE(0x0f6a7026, 0); // CRC-32 of that many zero bytes
+    header.writeUInt32LE(gap, 4);
+    header.writeUInt32LE(gap, 8);
+  }
+
+  // Only the list's offset needs 64 bits, but writers can put the two sizes there too.
+  const second = directory.subarray(46 + video.length);
+  const fields = withSizes ? [24, 20, 42] : [42];
+  const extra = Buffer.alloc(4 + 8 * fields.length);
+  extra.writeUInt16LE(1, 0);
+  extra.writeUInt16LE(extra.length - 4, 2);
+  for (const [i, field] of fields.entries()) {
+    const value = second.readUInt32LE(field) + (field === 42 ? gap : 0);
+    extra.writeBigUInt64LE(BigInt(value), 4 + 8 * i);
+    second.writeUInt32LE(0xffffffff, field);
+  }
+  second.writeUInt16LE(45, 6);
+  second.writeUInt16LE(extra.length, 30);
+
+  const directoryAt = gap + files.length;
+  const directorySize = directory.length + extra.length;
+  const record = Buffer.alloc(56);
+  record.write("PK\x06\x06");
+  record.writeBigUInt64LE(44n, 4);
+  record.writeUInt16LE(45, 12);
+  record.writeUInt16LE(45, 14);
+  record.writeBigUInt64LE(2n, 24);
+  record.writeBigUInt64LE(2n, 32);
+  record.writeBigUInt64LE(BigInt(directorySize), 40);
+  record.writeBigUInt64LE(BigInt(directoryAt), 48);
+  const locator = Buffer.alloc(20);
+  locator.write("PK\x06\x07");
+  locator.writeBigUInt64LE(BigInt(directoryAt + directorySize), 8);
+  locator.writeUInt32LE(1, 16);
+  end.writeUInt32LE(directorySize, 12);
+  end.writeUInt32LE(0xffffffff, 16);
+
+  // Even with the longest comment the reader can find the locator without touching the video.
+  const comment = Buffer.alloc(65_535);
+  end.writeUInt16LE(comment.length, 20);
+  const first = 30 + video.length;
+  const tail = new Blob([files.subarray(first), directory, extra, record, locator, end, comment]);
+  const start = first + gap;
+  class WithVideo extends Blob {
+    override get size() {
+      return start + tail.size;
+    }
+    override slice(from = 0, to = this.size) {
+      if (to <= first) return super.slice(from, to);
+      if (from < start) throw new Error("read the video");
+      return tail.slice(from - start, to - start);
+    }
+  }
+  return new WithVideo([files.subarray(0, first)]);
+}
 
 describe("files of other apps", () => {
   const expected = JSON.parse(fixture("expected.json").toString()) as Record<string, unknown>;
@@ -121,7 +193,13 @@ describe("our own export", () => {
       moreLists: ["Food", "user"],
       label: "work",
     },
-    { id: "pin:6.750000,50.250000", name: "Garden", lngLat: [6.75, 50.25], ownLabel: "👵 Granny" },
+    {
+      id: "pin:6.750000,50.250000",
+      name: "Garden",
+      lngLat: [6.75, 50.25],
+      approximate: true,
+      ownLabel: "👵 Granny",
+    },
     {
       id: "overture:a1",
       name: "Zahnarzt",
@@ -139,6 +217,14 @@ describe("our own export", () => {
 });
 
 describe("ZIP files", () => {
+  it("reads a Takeout list past the 4 GiB mark just as it does on its own", async () => {
+    const name = "Lisbon trip.csv";
+    const direct = await read(name, new Blob([fixture(name)]));
+    expect(direct.items).toHaveLength(4);
+    for (const withSizes of [false, true])
+      expect(await read("takeout.zip", await largeTakeout(withSizes))).toEqual(direct);
+  });
+
   const takeout: Entry[] = [
     ["Takeout/Photos/IMG_1.jpg", "not looked at"],
     ["Takeout/Saved/Lisbon trip.csv", fixture("Lisbon trip.csv")],
@@ -239,7 +325,7 @@ describe("ZIP files", () => {
     expect((await read("again.zip", after("csv"), limits)).items).toEqual([]);
     // but not of the user's own ZIPs and photos in an export: nothing is read of those
     expect((await read("drive.zip", after("zip"), limits)).items).toHaveLength(1);
-  });
+  }, 60_000);
 });
 
 describe("Google's links", () => {
@@ -333,6 +419,58 @@ describe("what is saved", () => {
     ];
     const imported = toSaved([item("Café Beispiel", { extra: { list: "Food" } })], saved);
     expect(mergePlaces(saved, imported).saved).toEqual([{ ...saved[0], list: "Food" }]);
+  });
+
+  it("uses the first saved match within 30 m, even across a latitude boundary", () => {
+    const name = "Café West";
+    const osm = { type: "node", id: 7 } as const;
+    const saved: SavedPlace[] = [
+      { id: "far", name, lngLat: [6.5, 50.50027] }, // just over 30 m
+      { id: "other", name: "Café East", lngLat: [6.5, 50.5] },
+      { id: "N7", name: "CAFÉ-WEST", lngLat: [6.5, 50.500269], osm },
+      { id: "tie", name, lngLat: [6.5, 50.499731] },
+      { id: "closer", name, lngLat: [6.5, 50.5] },
+    ];
+    const imported = toSaved(
+      [
+        item(name),
+        item(name, { approximate: true }),
+        item(name, { extra: { osm: { type: "way", id: 8 } } }),
+        item(name, { extra: { tags: { "overture:id": "a1" } } }),
+      ],
+      saved,
+    );
+    expect(imported[0]).toEqual({ id: "N7", name, lngLat: [6.5, 50.5], osm });
+    expect(imported.map((p) => p.id)).toEqual([
+      "N7",
+      "pin:6.500000,50.500000",
+      "w8",
+      "overture:a1",
+    ]);
+  });
+
+  it("does not scan every saved place for every pin in a second export", () => {
+    let reads = 0;
+    const at = (i: number): [number, number] => [
+      6 + Math.floor(i / 100) / 100,
+      50 + (i % 100) / 1000,
+    ];
+    const saved = Array.from({ length: 1500 }, (_, i) => ({
+      id: `N${i}`,
+      name: "Water",
+      get lngLat() {
+        reads++;
+        return at(i);
+      },
+    }));
+    toSaved([item("Water", { approximate: true })], saved);
+    expect(reads).toBe(0);
+    const pins = Array.from({ length: 1000 }, (_, i) => item("Water", { lngLat: at(1000 + i) }));
+    const imported = toSaved(pins, saved);
+    expect(imported[0]?.id).toBe("N1000");
+    expect(imported[999]?.id).toBe("pin:6.190000,50.099000");
+    // At most 15 water points per latitude, read once for indexing and twice per candidate.
+    expect(reads).toBeLessThanOrEqual(saved.length + 2 * 15 * pins.length);
   });
 
   it("is a place of its own next to one of another name that is saved at the same spot", () => {

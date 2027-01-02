@@ -1,6 +1,7 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
-import { button, click, fill, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
+import { featureFilter } from "@maplibre/maplibre-gl-style-spec";
+import { expect, test, vi } from "vitest";
+import { act, button, click, fill, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
 
 /** "At this place": the shops and services inside a venue on its card. */
 
@@ -37,6 +38,45 @@ const INSIDE = {
 const MUSEUM = "/?place=4.885040,52.359843&name=Rijksmuseum&osm=w29989787&cat=tourism%3Dmuseum";
 const INSIDE_API = "/api/search/inside";
 
+test("the card and directory refresh when each place closes and on return", async () => {
+  const museum = feature(29989787, "Rijksmuseum", "tourism", "museum", {
+    opening_hours: "09:00-18:00",
+  });
+  museum.properties.osm_type = "W";
+  const shop = feature(2, "Rijksshop", "shop", "gift", { opening_hours: "09:00-18:01; PH off" });
+  const { $, $$, asked } = await openApp(MUSEUM, {
+    now: "2026-12-19T16:59:00Z", // 17:59 in Amsterdam
+    timeZone: "America/New_York",
+    routes: {
+      "/api/search/api": { features: [museum] },
+      [INSIDE_API]: { ...INSIDE, features: [shop] },
+    },
+  });
+  const states = () =>
+    $$(".oh-state, .at-this-place .result-open").map((el) => el.textContent.split(" · ")[0]);
+  await waitFor(() => expect(states()).toEqual(["Open now", "Open now"]));
+  const requests = asked("/api/search/*").length;
+  await click($(".oh-week summary"));
+  await tick(60_000);
+  expect(states()).toEqual(["Closed", "Open now"]);
+  await tick(60_000);
+  expect(states()).toEqual(["Closed", "Closed"]);
+  expect($<HTMLDetailsElement>(".oh-week")?.open).toBe(true);
+
+  const hidden = vi.spyOn(document, "hidden", "get");
+  const visible = (shown: boolean) =>
+    act(async () => {
+      hidden.mockReturnValue(!shown);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  await visible(false);
+  vi.setSystemTime(new Date("2026-12-20T08:01:00Z")); // next morning, 09:01
+  await visible(true);
+  expect(states()).toEqual(["Open now", "Open now"]);
+  expect($(".oh-week .today th")?.textContent).toBe("Sun");
+  expect(asked("/api/search/*")).toHaveLength(requests);
+});
+
 test("a museum's card lists what's inside it, by floor, with the floor plan", async () => {
   const { asked, map, $, $$ } = await openApp(MUSEUM, {
     now: "2026-03-10T12:00:00Z",
@@ -64,6 +104,23 @@ test("a museum's card lists what's inside it, by floor, with the floor plan", as
   // a floor on the indoor map: the layer on, zoomed in far enough for the floor picker, the
   // floor's places in the middle (not the venue's box: an airport's spans its terminals)
   await tick(200); // the camera has settled on the card's pin (Markers.tsx)
+  // The card requests a basement floor before the picker has loaded for the first time.
+  Object.defineProperties(map.getCanvas(), {
+    clientWidth: { value: map.width },
+    clientHeight: { value: map.height },
+  });
+  map.features = [
+    {
+      layer: { id: "owm-indoor-hit" },
+      source: "owm-overlays",
+      sourceLayer: "indoor",
+      geometry: { type: "Point", coordinates: [4.885, 52.36] },
+      properties: { indoor: "corridor", level: "-1-1" },
+    },
+  ];
+  await click(screen.getAllByRole("button", { name: "Floor plan" })[0]);
+  const picker = await screen.findByRole("group", { name: "Floor" });
+  expect(within(picker).getByRole("button", { pressed: true }).textContent).toBe("-1");
   await click(screen.getAllByRole("button", { name: "Floor plan" })[1]);
   expect(JSON.parse(localStorage.getItem("owm:map-layers") ?? "{}")).toMatchObject({
     indoor: true,
@@ -75,6 +132,58 @@ test("a museum's card lists what's inside it, by floor, with the floor plan", as
   // a place in the list opens its own card
   await click(items().find((item) => item.textContent.includes("Het Café")));
   expect($(".place-card h2")?.textContent).toBe("Het Café");
+});
+
+test("a filtered floor plan still uses the whole directory for shops without rooms", async () => {
+  const bar = feature(11833268403, "Café", "amenity", "bar", { level: "0;1" });
+  const features = [
+    ...INSIDE.features,
+    bar,
+    { ...bar, properties: { ...bar.properties, osm_key: "shop", osm_value: "bookmaker" } },
+    feature(11833268404, "Café", "amenity", "bar", { level: "-1" }),
+    feature(11833268405, "Café", "amenity", "bar"),
+  ];
+  const { map, asked, $ } = await openApp(MUSEUM, {
+    now: "2026-03-10T12:00:00Z",
+    routes: { [INSIDE_API]: { ...INSIDE, features } },
+  });
+  Object.defineProperties(map.getCanvas(), {
+    clientWidth: { value: map.width },
+    clientHeight: { value: map.height },
+  });
+  map.features = ["-1", "0", "1"].map((level) => ({
+    layer: { id: "owm-indoor-hit" },
+    source: "owm-overlays",
+    sourceLayer: "indoor",
+    geometry: { type: "Point", coordinates: [4.885, 52.36] },
+    properties: { indoor: "corridor", level },
+  }));
+  await click(await screen.findByRole("button", { name: "View all (10)" }));
+  const before = asked(INSIDE_API).length;
+  await fill(screen.getByRole("searchbox", { name: "Search by name here" }), "Rijksshop");
+  await tick(200);
+  await click(button("Floor plan"));
+  const picker = await screen.findByRole("group", { name: "Floor" });
+  const visible = () => {
+    const filter = featureFilter(map.getFilter("pois"), "layers[0].filter");
+    return [17604019312819, 17604019312820, 17604019312821].map((id) =>
+      filter.filter({ zoom: 19 }, {
+        type: 1,
+        id,
+        properties: { kind: "bar", name: "Café" },
+        geometry: [],
+      } as never),
+    );
+  };
+  await waitFor(() => expect(visible()).toEqual([false, true, true]));
+  for (const name of ["0", "1"]) {
+    await click(within(picker).getByRole("button", { name }));
+    expect(visible()).toEqual([true, false, true]);
+  }
+  expect(asked(INSIDE_API)).toHaveLength(before);
+  // Opening the shop leaves the directory. Its filters must leave with it.
+  await click($(".at-this-place .list-item"));
+  await waitFor(() => expect(visible()).toEqual([true, true, true]));
 });
 
 test("a venue search combines name and category and survives Back from a result", async () => {

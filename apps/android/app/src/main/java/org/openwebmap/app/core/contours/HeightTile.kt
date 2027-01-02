@@ -73,9 +73,6 @@ class HeightTile(val width: Int, val height: Int, val get: HeightSample) {
         if (count == 0) Double.NaN else sum / count
     }
 
-    fun scaleElevation(multiplier: Double): HeightTile =
-        if (multiplier == 1.0) this else HeightTile(width, height) { x, y -> get(x, y) * multiplier }
-
     /** Every value from `-buffer` to `width + buffer`, computed once (as 32-bit floats, like the original). */
     fun materialize(buffer: Int = 2): HeightTile {
         val stride = width + 2 * buffer

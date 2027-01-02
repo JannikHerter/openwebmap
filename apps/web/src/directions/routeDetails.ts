@@ -1,10 +1,9 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { speechLocale, t } from "../lib/i18n.ts";
-import { toMph } from "../lib/roadRules.ts";
-import type { Place } from "../search/photon.ts";
+import { speechLocale } from "../lib/i18n.ts";
+import { signsInMph, toMph } from "../lib/roadRules.ts";
 import type { Height } from "./evUse.ts";
-import { chunkShape, MISSED_STOP_M, post } from "./trace.ts";
+import { chunkShape, post } from "./trace.ts";
 import { type Maneuver, mphAt, type Route } from "./valhalla.ts";
 
 /**
@@ -20,6 +19,8 @@ export interface SpeedLimitSpan {
   toM: number;
   /** km/h, or "none" (no limit, e.g. parts of German motorways). */
   limit: number | "none";
+  /** Unit of the sign when the trace identifies it, otherwise use the route. */
+  mph?: boolean;
 }
 
 export interface Lane {
@@ -33,7 +34,15 @@ export interface Lane {
   driveOnLeft?: boolean;
 }
 
+/** One tunnel edge on the matched route. A tunnel can cross several edges or chunks. */
+export interface TunnelEdge {
+  fromM: number;
+  toM: number;
+  kph?: number;
+}
+
 export interface RouteDetails {
+  tunnels: TunnelEdge[];
   speedLimits: SpeedLimitSpan[];
   streets: Street[];
   /** Lanes before a maneuver, by maneuver index (only where some lanes are wrong). */
@@ -64,8 +73,11 @@ export function stopShapeIndices(
 
 interface TraceAttributes {
   shape?: string;
+  admins?: { country_code?: string }[];
   edges?: Array<{
+    end_node?: { admin_index?: number };
     speed_limit?: number | string;
+    tunnel?: boolean;
     begin_shape_index?: number;
     end_shape_index?: number;
     lane_count?: number;
@@ -79,24 +91,52 @@ interface TraceAttributes {
   }>;
 }
 
+type Edges = NonNullable<TraceAttributes["edges"]>;
+
+/**
+ * An admin crossing is an entire edge. Either end can be the one where the signs
+ * change. Use the side whose limit continues over the crossing. If neither side
+ * or both match, leave the sign out. Without node countries, fall back to the route.
+ */
+function signUnits(edges: Edges, admins: NonNullable<TraceAttributes["admins"]>) {
+  const units = admins.map(({ country_code: code }) =>
+    code ? signsInMph(code.toLowerCase()) : undefined,
+  );
+  const atEnd = (i: number) => units[edges[i]?.end_node?.admin_index ?? -1];
+  return edges.map(({ speed_limit }, i) => {
+    const before = atEnd(i - 1);
+    const after = atEnd(i);
+    if (before === undefined || after === undefined) return undefined;
+    if (before === after) return before;
+    const sameBefore = speed_limit === edges[i - 1]?.speed_limit;
+    const sameAfter = speed_limit === edges[i + 1]?.speed_limit;
+    return sameBefore === sameAfter ? null : sameBefore ? before : after;
+  });
+}
+
+function isNumericLimit(value: number | string | undefined): value is number {
+  return typeof value === "number" && value > 0 && value < 200;
+}
+
 /** Converts trace_attributes edges into speed-limit spans (metres along the chunk). */
-export function speedLimitSpans(edges: NonNullable<TraceAttributes["edges"]>, offsetM: number) {
+export function speedLimitSpans(
+  edges: Edges,
+  offsetM: number,
+  units?: (boolean | null | undefined)[],
+) {
   const spans: SpeedLimitSpan[] = [];
   let along = offsetM;
-  for (const e of edges) {
+  for (const [i, e] of edges.entries()) {
+    const mph = units?.[i];
     const len = (e.length ?? 0) * 1000;
     const raw = e.speed_limit;
-    const limit =
-      raw === "unlimited"
-        ? "none"
-        : typeof raw === "number" && raw > 0 && raw < 200
-          ? raw
-          : undefined;
-    if (limit !== undefined) {
+    const limit = raw === "unlimited" ? "none" : isNumericLimit(raw) ? raw : undefined;
+    if (limit !== undefined && mph !== null) {
       const last = spans[spans.length - 1];
       // merge consecutive edges with the same limit
-      if (last && last.limit === limit && Math.abs(last.toM - along) < 1) last.toM = along + len;
-      else spans.push({ fromM: along, toM: along + len, limit });
+      if (last && last.limit === limit && last.mph === mph && Math.abs(last.toM - along) < 1)
+        last.toM = along + len;
+      else spans.push({ fromM: along, toM: along + len, limit, ...(mph !== undefined && { mph }) });
     }
     along += len;
   }
@@ -119,14 +159,16 @@ export function traceDistances(points: LngLat[], matched: LngLat[]) {
   return distances;
 }
 
-type RoadDetails = Pick<RouteDetails, "speedLimits" | "streets">;
+type RoadDetails = Pick<RouteDetails, "speedLimits" | "streets" | "tunnels">;
 
 async function roadDetailsOf(
   route: RouteTrace,
   signal?: AbortSignal,
-  onLimits?: (limits: SpeedLimitSpan[]) => void,
+  onLimits?: (limits: SpeedLimitSpan[], tunnels: TunnelEdge[]) => void,
 ): Promise<RoadDetails> {
   const cum = cumulative(route.shape);
+  const mixed =
+    route.mph && route.mph.reduce((n, [from, to]) => n + to - from, 0) < route.shape.length - 1;
   // Start all lookups together. Read them in route order: matched edges can extend
   // into the next piece, and speedLimitAt takes the first span in an overlap.
   const chunks = chunkShape(route.shape, undefined, stopShapeIndices(route.maneuvers));
@@ -141,6 +183,8 @@ async function roadDetailsOf(
         filters: {
           attributes: [
             "edge.speed_limit",
+            "edge.tunnel",
+            ...(mixed ? ["node.admin_index", "admin.country_code"] : []),
             "edge.length",
             "edge.traffic_signal",
             "edge.lane_count",
@@ -160,35 +204,44 @@ async function roadDetailsOf(
     ).catch(() => undefined);
     const offset = cum[start] ?? 0;
     const streets: Street[] = [];
+    const tunnels: TunnelEdge[] = [];
+    const edges = data?.edges ?? [];
+    const units = data?.admins && signUnits(edges, data.admins);
     const distances =
       data?.shape === encoded
         ? cumulative(points)
         : data?.shape && traceDistances(points, decodePolyline(data.shape, 6));
     if (distances) {
       let previous: number | string | undefined;
-      for (const e of data?.edges ?? []) {
+      for (const [i, e] of edges.entries()) {
         const from = distances[e.begin_shape_index ?? -1];
         const to = distances[e.end_shape_index ?? -1];
         if (from === undefined || to === undefined || to <= from) continue;
+        if (e.tunnel === true) {
+          const kph = e.speed_limit;
+          tunnels.push({
+            fromM: offset + from,
+            toM: offset + to,
+            ...(typeof kph === "number" && kph > 0 && kph < 200 && { kph }),
+          });
+        }
         const lanes =
           e.traversability === "forward" && !e.internal_intersection && !e.roundabout
             ? (e.lane_count ?? 0)
             : 0;
         const limit =
+          units?.[i] !== null &&
           previous !== undefined &&
           previous !== e.speed_limit &&
-          typeof e.speed_limit === "number" &&
-          e.speed_limit > 0 &&
-          e.speed_limit < 200
+          isNumericLimit(e.speed_limit)
             ? e.speed_limit
             : undefined;
         previous = e.speed_limit;
-        // The router says the new country from the end of the edge over the border on. A limit
-        // that changes on that edge is already the new country's: ask just past the edge's end.
         const mph =
-          limit &&
-          route.mph &&
-          mphAt(route.mph, pointAlong(route.shape, cum, offset + to + 1).index);
+          units?.[i] ??
+          (limit &&
+            route.mph &&
+            mphAt(route.mph, pointAlong(route.shape, cum, offset + to + 1).index));
         if (lanes >= 2 || e.traffic_signal || limit)
           streets.push({
             roadClass:
@@ -201,18 +254,20 @@ async function roadDetailsOf(
           });
       }
     }
-    return { speedLimits: speedLimitSpans(data?.edges ?? [], offset), streets };
+    return { speedLimits: speedLimitSpans(edges, offset, units), streets, tunnels };
   });
   let limits: SpeedLimitSpan[] = [];
+  let tunnels: TunnelEdge[] = [];
   const streets: Street[] = [];
   for (const part of parts) {
     const piece = await part;
     streets.push(...piece.streets);
-    if (!piece.speedLimits.length) continue;
+    if (!piece.speedLimits.length && !piece.tunnels.length) continue;
+    tunnels = tunnels.concat(piece.tunnels);
     limits = limits.concat(piece.speedLimits);
-    if (!signal?.aborted) onLimits?.(limits);
+    if (!signal?.aborted) onLimits?.(limits, tunnels);
   }
-  return { speedLimits: limits, streets };
+  return { speedLimits: limits, streets, tunnels };
 }
 
 interface OsrmTrace {
@@ -280,22 +335,23 @@ export async function fetchRouteDetails(
   route: RouteTrace,
   signal?: AbortSignal,
   /** Each known prefix, while further pieces or the lanes may still be on their way. */
-  onLimits?: (limits: SpeedLimitSpan[]) => void,
+  onLimits?: (limits: SpeedLimitSpan[], tunnels: TunnelEdge[]) => void,
 ): Promise<RouteDetails> {
   const [roads, lanes] = await Promise.all([
-    roadDetailsOf(route, signal, onLimits).catch(() => ({ speedLimits: [], streets: [] })),
+    roadDetailsOf(route, signal, onLimits).catch(() => ({
+      speedLimits: [],
+      streets: [],
+      tunnels: [],
+    })),
     lanesOf(route, signal).catch(() => new Map<number, Lane[]>()),
   ]);
   return { ...roads, lanes };
 }
 
 /** Speed limit at a position (metres along the route). */
-export function speedLimitAt(
-  spans: SpeedLimitSpan[],
-  alongM: number,
-): SpeedLimitSpan["limit"] | undefined {
+export function speedLimitAt(spans: SpeedLimitSpan[], alongM: number): SpeedLimitSpan | undefined {
   // spans are sorted; linear scan is fine for a few hundred spans per route
-  return spans.find((s) => alongM >= s.fromM && alongM < s.toM)?.limit;
+  return spans.find((s) => alongM >= s.fromM && alongM < s.toM);
 }
 
 /** Icon name (see ui/Icon.tsx) for a lane arrow. */
@@ -327,7 +383,7 @@ export type Breakdown = Array<{ key: string; meters: number }>;
 export interface RoadBreakdown {
   surface: Breakdown;
   roads: Breakdown;
-  /** On foot: metres per SAC hiking grade (`SAC_KEYS`). */
+  /** Metres per SAC hiking grade for walks and rides (`SAC_KEYS`). */
   difficulty: Breakdown;
   /** The hardest SAC grade on the way: 0 none, 1 = T1 … 6 = T6. */
   hardestSac: number;
@@ -385,60 +441,13 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
   return out;
 }
 
-/** A stop the route doesn't get to: its position in the trip (0: the start) and what is left. */
-export interface MissedStop {
-  index: number;
-  meters: number;
-  /** From where the route reaches it to the stop itself, in a straight line. */
-  line: [LngLat, LngLat];
-}
-
-/**
- * The stops the route misses by `MISSED_STOP_M` or more, the worst first. The router takes the
- * nearest way the trip may use, which can be far away: a hike limited to T1 turns round 2 km
- * below the Zugspitzplatt, a drive ends at the edge of a forest. `stops` are the trip's points
- * (start first, destination last); a null one isn't checked.
- */
-export function missedStops(
-  route: Pick<Route, "shape" | "maneuvers">,
-  stops: Array<LngLat | null>,
-): MissedStop[] {
-  const reached: Array<[number, LngLat | undefined]> = [
-    [0, route.shape[0]],
-    ...route.maneuvers.flatMap(
-      (m): Array<[number, LngLat | undefined]> =>
-        m.stop === undefined ? [] : [[m.stop, route.shape[m.beginShapeIndex]]],
-    ),
-    [stops.length - 1, route.shape.at(-1)],
-  ];
-  return reached
-    .flatMap(([index, at]): MissedStop[] => {
-      const stop = stops[index];
-      if (!stop || !at) return [];
-      const meters = distanceM(at, stop);
-      return meters >= MISSED_STOP_M ? [{ index, meters, line: [at, stop] }] : [];
-    })
-    .sort((a, b) => b.meters - a.meters);
-}
-
-/**
- * The trip's points for `missedStops`. A round trip's are points on a circle: any way near
- * them will do.
- */
-export function stopsToReach(waypoints: Array<Place | null>): Array<LngLat | null> {
-  const roundTripPoint = t("roundTripPoint");
-  return waypoints.flatMap((w) =>
-    w ? [w.isPin && w.name === roundTripPoint ? null : w.lngLat] : [],
-  );
-}
-
 export const SURFACE_KEYS = ["paved", "compacted", "unpaved", "unknown"] as const;
 export const ROAD_KEYS_BIKE = ["cycleway", "quiet", "main", "path"] as const;
 export const ROAD_KEYS_CAR = ["motorway", "main", "local"] as const;
-/** Parts of a hike by SAC grade: none (roads, plain paths), T1, T2, T3 or harder (4 series). */
+/** The four groups in the difficulty chart are ungraded, T1, T2 and T3 or harder. */
 export const SAC_KEYS = ["sac0", "sac1", "sac2", "sac3"] as const;
 
-/** An edge's part of a hike's difficulty bar. */
+/** An edge's part of the difficulty bar. */
 export function sacPart(e: { sac_scale?: number }): (typeof SAC_KEYS)[number] {
   return SAC_KEYS[Math.min(3, Math.max(0, e.sac_scale ?? 0))] ?? "sac0";
 }

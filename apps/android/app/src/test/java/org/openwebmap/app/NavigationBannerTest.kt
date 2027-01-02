@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
@@ -30,19 +31,23 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.espresso.Espresso
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -61,7 +66,9 @@ import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.nav.GpsProblem
+import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.OldRoute
 import org.openwebmap.app.core.nav.Progress
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.nav.VoiceMode
@@ -134,12 +141,19 @@ class NavigationBannerTest {
     private var state by mutableStateOf(driving)
     private var units by mutableStateOf(DistanceUnits.KILOMETRES)
 
+    private val deviceZone = TimeZone.getDefault()
+
+    @After
+    fun resetZone() = TimeZone.setDefault(deviceZone)
+
     private val layersAndCredits: @Composable () -> Unit = {
         NavigationMapButtons(
             Prefs(serverUrl = ""), offline = false, tilted = true, imageryNote = null,
             onTraffic = {}, onBaseLayer = {}, onLayers = {}, on3d = {},
         )
     }
+
+    private var wentBack = 0
 
     private fun show(card: @Composable (Modifier) -> Unit = {}, arrival: @Composable () -> Unit = {}) = compose.setContent {
         OwmTheme(ThemeChoice.LIGHT) {
@@ -157,6 +171,7 @@ class NavigationBannerTest {
                         onStop = {},
                         onTopHeight = {},
                         onBottomHeight = {},
+                        onBackToOldRoute = { wentBack++ },
                         card = card,
                         arrival = arrival,
                     )
@@ -178,6 +193,22 @@ class NavigationBannerTest {
             assertEquals(choice, state.voiceMode)
             compose.onNodeWithTag("navInstruction").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun theFasterRouteCanBeTurnedDownWhileTheOldOneIsStillAhead() {
+        val notice = NavNotice.Faster(savingS = 360.0)
+        val along = driving.progress!!.snap.alongM
+        // the same line: the two haven't parted yet
+        val old = OldRoute(route, driving.waypoints, reached = 0, alongM = 0.0, savingS = 360.0)
+        state = driving.copy(notice = notice, oldRoute = old)
+        show()
+        compose.onNodeWithTag("navBackToOldRoute").assertIsDisplayed().performTouchInput { click() }
+        assertEquals(1, wentBack)
+        compose.onNodeWithTag("navBanner").keepPicture("NavigationBannerTest/back-to-old-route")
+        // another place along the old one: not the road the car is on
+        state = driving.copy(notice = notice, oldRoute = OldRoute(route, driving.waypoints, reached = 0, alongM = along + 500, savingS = 360.0))
+        compose.onNodeWithTag("navBackToOldRoute").assertDoesNotExist()
     }
 
     @Test
@@ -272,7 +303,7 @@ class NavigationBannerTest {
         assertEquals(0, shown("navGps"))
 
         // a good position beside the route (the start of a trip in a car park): where to go
-        state = driving.copy(progress = driving.progress!!.copy(snap = driving.progress!!.snap.copy(distanceM = 80.0)))
+        state = driving.copy(progress = driving.progress!!.copy(snap = driving.progress.snap.copy(distanceM = 80.0)))
         compose.waitForIdle()
         assertEquals(1, shown("navToRoute"))
         assertEquals(0, shown("navDistance") + shown("navInstruction") + shown("navLastTurn"))
@@ -295,6 +326,21 @@ class NavigationBannerTest {
             assertEquals(1, shown("navStatus"))
             assertEquals(0, shown("navDistance") + shown("navInstruction") + shown("navLastTurn"))
         }
+    }
+
+    @Test
+    fun whenTheRouteEndsShortItShowsTheDistanceInsteadOfAskingForARating() {
+        val summit = goal.copy(lngLat = LngLat(10.9853, 47.4211))
+        state = driving.copy(
+            route = route.copy(shape = listOf(LngLat(11.0447, 47.4577), LngLat(11.0, 47.43))),
+            waypoints = listOf(driving.waypoints.first(), summit),
+            arrived = true,
+            progress = null,
+        )
+        show { ArrivalRating(summit.name, onPublish = { true }, onTurnOff = {}) }
+        val distance = formatDistance(1500.0, Locale.forLanguageTag(container.strings.locale))
+        compose.onNodeWithText(app.getString(R.string.routeEndsShort, distance)).assertIsDisplayed()
+        assertEquals(0, shown("arrivalRating"))
     }
 
     @Test
@@ -369,6 +415,20 @@ class NavigationBannerTest {
         assertEquals(0, shown("navEventCard"))
     }
 
+    private fun speed(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("navSpeed")))
+
+    @Test
+    fun losingGpsHidesTheLastSpeedUntilANewPositionArrives() {
+        show()
+        speed("36").assertIsDisplayed()
+        for (problem in GpsProblem.entries) {
+            state = driving.copy(gps = problem)
+            compose.onNodeWithTag("navSpeed").assertDoesNotExist()
+        }
+        state = driving.copy(fix = driving.fix!!.copy(speedMps = 0.0))
+        speed("0").assertIsDisplayed()
+    }
+
     @Test
     fun theSpeedLimitAndTheSpeedAreInTheUnitOfTheSignsAtTheRoad() {
         state = driving.copy(
@@ -377,7 +437,6 @@ class NavigationBannerTest {
             speedLimit = SpeedLimit(known = true, kph = 48),
         )
         show()
-        fun speed(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("navSpeed")))
         compose.onNodeWithContentDescription("Speed limit 30 mph").assertIsDisplayed()
         speed("mph").assertIsDisplayed()
         speed("49").assertDoesNotExist()
@@ -397,6 +456,8 @@ class NavigationBannerTest {
 
     @Test
     fun resizingDuringATurnKeepsTheControlsAndLanesVisible() {
+        // Force a different clock from the destination in Cologne, even on a German test machine.
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
         val turn = route.maneuvers[1].copy(type = 10, instruction = "Turn right onto Spandauer Straße.", sign = null)
         state = driving.copy(
             simulated = true,
@@ -442,7 +503,16 @@ class NavigationBannerTest {
             assertTrue("Overlapping panels at $size", banner.bottom <= footer.top && !speed.overlaps(banner) && !speed.overlaps(footer))
             assertTrue("Lanes clipped at $size", bounds("navLanes").height >= 27 * dp)
             bounds("navInstruction")
-            bounds("navEta")
+            val eta = bounds("navEta")
+            if (width > height) {
+                // Semantics still include "local" when it has been ellipsized on screen.
+                val node = compose.onNodeWithTag("navEta").assertTextContains("local", substring = true).fetchSemanticsNode()
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                val line = layouts.single()
+                assertEquals(1, line.lineCount)
+                assertTrue("Arrival clipped at $size", eta.width + 1 >= line.multiParagraph.intrinsics.maxIntrinsicWidth)
+            }
             for (tag in listOf("navOverview", "navSearch", "navVoice", "navStop")) {
                 val button = bounds(tag)
                 assertTrue("$tag clipped at $size", button.width >= 39 * dp && !button.overlaps(speed))
@@ -477,7 +547,7 @@ class NavigationBannerTest {
     }
 
     @Test
-    fun aLongReportLeavesEndOnALowWindow() {
+    fun aLongReportLeavesTheTurnAndEndOnALowWindow() {
         val long = closure("long").copy(description = List(8) { "Line $it of a long report from the road authority, with details on the detour." })
         var layout by mutableStateOf<PaneLayout>(PaneLayout.Sheet)
         compose.setContent {
@@ -499,7 +569,12 @@ class NavigationBannerTest {
             val window = compose.onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
             val end = compose.onNodeWithTag("navStop").fetchSemanticsNode().boundsInRoot
             assertTrue("End inside the window in $l: $end of $window", end.bottom <= window.bottom + 0.5f && end.top >= window.top)
-            assertEquals(1, shown("navEventCard"))
+            val banner = compose.onNodeWithTag("navBanner").fetchSemanticsNode().boundsInRoot
+            val card = compose.onNodeWithTag("navEventCard").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("Report covers the turn in $l: $card over $banner", card.top >= banner.bottom)
+            if (l == PaneLayout.Sheet) compose.onNodeWithTag("navEventCard").assertHeightIsAtLeast(64.dp)
+            compose.onNodeWithText(long.description.last()).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("navEventClose").assertIsDisplayed()
         }
     }
 }

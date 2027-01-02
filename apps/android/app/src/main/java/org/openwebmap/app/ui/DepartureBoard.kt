@@ -1,6 +1,7 @@
 package org.openwebmap.app.ui
 
 import android.text.format.DateFormat
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,14 +50,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.BoardAnswer
 import org.openwebmap.app.core.api.BoardFilter
 import org.openwebmap.app.core.api.BoardLine
 import org.openwebmap.app.core.api.BoardQuery
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.FIRST_ROWS
+import org.openwebmap.app.core.api.NoTimetable
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.boardRows
+import org.openwebmap.app.core.api.isTrainStation
 import org.openwebmap.app.core.api.kindsOf
 import org.openwebmap.app.core.api.nextLimit
 import org.openwebmap.app.core.api.rowsToAsk
@@ -80,8 +84,6 @@ private val VehicleKind.label: Int
         VehicleKind.PLANE -> R.string.ptPlane
     }
 
-private class Answer(val rows: List<Departure>, val asked: Int)
-
 /**
  * What leaves or arrives next at a stop, on its place card (web: transit/Departures.tsx): new every
  * minute while the card is looked at, not behind another app and not after it was closed. Nothing
@@ -93,11 +95,12 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     var filter by rememberSaveable { mutableStateOf(BoardFilter()) }
     var limit by rememberSaveable { mutableIntStateOf(FIRST_ROWS) }
     // by what was asked for: while an answer is on its way (or fails), an earlier one is there
-    val answers = remember { mutableStateMapOf<BoardQuery, Answer>() }
+    val answers = remember { mutableStateMapOf<BoardQuery, BoardAnswer>() }
     var failed by remember { mutableStateOf<BoardQuery?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     // (saved like the filter: without them there are no chips to take it back)
     var lines by rememberSaveable { mutableStateOf(emptyList<BoardLine>()) }
+    var wider by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(vm.now()) }
     var selected by remember { mutableStateOf<Departure?>(null) }
     val zone = zoneAt(place.lngLat)
@@ -106,16 +109,19 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     val board = BoardQuery(arrivals, filter.time)
     val query = board.copy(kind = filter.line?.vehicle ?: filter.kind)
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(query, asked, attempt, owner) {
+    // Filling in an address doesn't change the board.
+    val station = if (isTrainStation(place)) listOf(place.name, place.localName ?: place.name) + place.otherNames else null
+    LaunchedEffect(place.lngLat, station, query, asked, attempt, owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val rows = vm.board(place.lngLat, server, query.copy(n = asked))
+                val answer = vm.board(place, server, query.copy(n = asked, wider = wider))
                 now = vm.now()
-                if (rows != null) {
-                    answers[query] = Answer(rows, asked)
-                    lines = withLines(lines, rows)
+                if (answer != null) {
+                    if (answer.wider) wider = true
+                    answers[query] = answer
+                    lines = withLines(lines, answer.rows)
                 }
-                failed = query.takeIf { rows == null }
+                failed = query.takeIf { answer == null }
                 delay(DEPARTURES_REFRESH_MS)
             }
         }
@@ -123,7 +129,7 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     // the selected ride stays open, also when its row has left the board
     selected?.let { TripStopsDialog(vm, it, zone, server) { selected = null } }
     // no error on the card of a stop that never had a board
-    if (lines.isEmpty() && answers.values.all { it.rows.isEmpty() }) return
+    if (lines.isEmpty() && answers.values.all { it.rows.isEmpty() && it.noTimetable == null }) return
 
     val answer = answers[query]
     // of all kinds, until the one with more of this kind is there
@@ -139,8 +145,11 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
         filter = it
         limit = FIRST_ROWS
     }
+    val ended = answer?.noTimetable
+    val noTimetable = if (ended?.partly == true) R.string.noTimetableSome else R.string.noTimetableStop
     when {
         rows.isNotEmpty() -> {
+            ended?.let { NoTimetableNote(noTimetable, it) }
             if (failed == query) {
                 Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -166,8 +175,22 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
         }
         failed == query -> StatusRow(stringResource(if (arrivals) R.string.arrivalsError else R.string.departuresError), onRetry = retry)
         answer == null || answer.asked < asked -> StatusRow(stringResource(R.string.loading), loading = true)
+        ended != null -> NoTimetableNote(noTimetable, ended)
         else -> StatusRow(stringResource(if (arrivals) R.string.noArrivals else R.string.noDepartures))
     }
+}
+
+/** Says from which day on we don't know what runs. */
+@Composable
+internal fun NoTimetableNote(@StringRes text: Int, ended: NoTimetable) {
+    val zone = ZoneId.systemDefault()
+    val day = mediumDate(LocalContext.current, ended.from.atStartOfDay(zone).toInstant().toEpochMilli(), zone)
+    Text(
+        stringResource(text, day),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("noTimetable"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -231,18 +254,27 @@ private fun BoardChoices(
 @Composable
 private fun LineChoice(choices: List<BoardLine>, line: BoardLine?, onLine: (BoardLine?) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val counts = choices.groupingBy { it.service }.eachCount()
+
+    @Composable
+    fun label(choice: BoardLine?, limit: Int): String {
+        if (choice == null) return stringResource(R.string.allLines)
+        val name = choice.service.forDisplay(limit)
+        return if (counts[choice.service] == 1) name else "${stringResource(choice.vehicle.label)} $name"
+    }
+
     Box {
         FilterChip(
             selected = line != null,
             onClick = { open = true },
-            label = { Text(line?.service?.forDisplay(20) ?: stringResource(R.string.allLines)) },
+            label = { Text(label(line, 20)) },
             trailingIcon = { OwmIcon(R.drawable.ic_chevron_down, null, size = 16.dp) },
             shape = CircleShape,
             modifier = Modifier.testTag("boardLine"),
         )
         DropdownMenu(open, onDismissRequest = { open = false }) {
             for (choice in listOf(null) + choices) DropdownMenuItem(
-                text = { Text(choice?.service?.forDisplay(40) ?: stringResource(R.string.allLines)) },
+                text = { Text(label(choice, 40)) },
                 leadingIcon = choice?.let { { OwmIcon(it.vehicle.icon, null, size = 18.dp) } },
                 onClick = {
                     open = false

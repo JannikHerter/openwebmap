@@ -3,8 +3,11 @@ import { fetchPatiently, withTimeout } from "./http.ts";
 
 describe("withTimeout", () => {
   it("aborts with a TimeoutError after the deadline", async () => {
-    const signal = withTimeout(undefined, 20);
-    await new Promise((r) => setTimeout(r, 40));
+    const signal = withTimeout(undefined, 0);
+    expect(signal.aborted).toBe(false);
+    await new Promise<void>((resolve) =>
+      signal.addEventListener("abort", () => resolve(), { once: true }),
+    );
     expect(signal.aborted).toBe(true);
     expect((signal.reason as Error).name).toBe("TimeoutError");
   });

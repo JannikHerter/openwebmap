@@ -3,7 +3,7 @@
 //! the coarser tile there (docs/map-style.md#tiles-left-out). All marks share one copy of the bytes.
 
 use crate::convert::Result;
-use crate::pmtiles::{Area, Entry, Reader, area_ids, gzip, zoom_of, zoom_start};
+use crate::pmtiles::{Area, Entry, Reader, areas_ids, gzip, parse_areas, zoom_of, zoom_start};
 use std::collections::HashSet;
 use std::ops::Range;
 
@@ -24,13 +24,7 @@ impl Rule {
     pub fn parse(text: &str) -> Result<Rule> {
         let bad = || format!("not <zoom>:<west,south,east,north>[;…]: {text}");
         let (zoom, areas) = text.split_once(':').ok_or_else(bad)?;
-        let area = |text: &str| -> Result<Area> {
-            let sides: Vec<f64> = text.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
-            let area: Area = sides.try_into().map_err(|_| bad())?;
-            let [w, s, e, n] = area;
-            if w < e && s < n { Ok(area) } else { Err(bad().into()) }
-        };
-        let detail = areas.split(';').map(area).collect::<Result<_>>()?;
+        let detail = parse_areas(areas).map_err(|_| bad())?;
         Ok(Rule { text: text.to_owned(), zoom: zoom.parse().map_err(|_| bad())?, detail })
     }
 }
@@ -61,10 +55,8 @@ impl LeaveOut {
             let ids = e.tile_id.max(zoom_start(rule.zoom))..e.tile_id + u64::from(e.run_length);
             coarse.extend(ids);
         }
-        let mut ids: Vec<_> = rule.detail.iter().flat_map(|a| area_ids(*a, rule.zoom + 1, max)).collect();
-        ids.sort_by_key(|r| r.start);
         let mut kept = vec![0..deep];
-        for r in ids {
+        for r in areas_ids(&rule.detail, rule.zoom + 1, max) {
             match kept.last_mut() {
                 Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
                 _ => kept.push(r),

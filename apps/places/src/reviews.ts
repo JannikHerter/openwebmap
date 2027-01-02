@@ -6,8 +6,9 @@ import type {
   ReviewsResponse,
 } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { type ServedRegion, sameRegion } from "@openwebmap/shared/served-region";
 import { feedOf } from "./feeds.ts";
-import { type Bounds, inBounds, regionWithMargin } from "./region.ts";
+import { type Bounds, inRegion, regionWithMargin, servedRegion } from "./region.ts";
 
 /**
  * Open reviews from Mangrove (mangrove.reviews). Reviews of places use `geo:`
@@ -253,9 +254,7 @@ export function summarise(r: ReviewsResponse): ReviewSummary | null {
 // --- A copy of the region's reviews ----------------------------------------------------------
 
 /** Where we keep reviews and accept new ones: the map's region with a margin. */
-const reviewBounds = () => regionWithMargin(0.2);
-const sameBounds = (a: Bounds, b: Bounds) =>
-  a.west === b.west && a.south === b.south && a.east === b.east && a.north === b.north;
+const MARGIN_DEG = 0.2;
 const PAGE = 1000;
 /** 40 000 reviews: far more than the region has (about 7 000 in December 2026). */
 const MAX_PAGES = 40;
@@ -283,8 +282,10 @@ export class ReviewMirror {
   private readonly deleted = new Set<string>();
   /** The last edits made through us, by `idOf`: such a reload must not undo one either. */
   private readonly edits = new Map<string, MangroveReview>();
-  /** The area of the last full load: a region that has grown since isn't covered yet. */
-  private bounds = reviewBounds();
+  /** The region of the last full load: what has come to it since isn't covered yet. */
+  private region = servedRegion();
+  /** The one box around it that was asked for. */
+  private bounds = regionWithMargin(MARGIN_DEG);
   /** When the last full load finished (ms); 0 until then. */
   loadedAt = 0;
   private readonly fetchJson: (url: string) => Promise<unknown>;
@@ -311,7 +312,7 @@ export class ReviewMirror {
   }
 
   covers(lat: number, lon: number): boolean {
-    return this.ready && inBounds(this.bounds, lat, lon);
+    return this.ready && inRegion(lat, lon, MARGIN_DEG, this.region);
   }
 
   private url(b: Bounds, extra: Record<string, string>): string {
@@ -326,7 +327,8 @@ export class ReviewMirror {
   /** Loads every review of the region again (newest first, page by page). */
   async refresh(): Promise<void> {
     const all: MangroveReview[] = [];
-    const bounds = reviewBounds();
+    const region = servedRegion();
+    const bounds = regionWithMargin(MARGIN_DEG);
     for (let page = 0; page < MAX_PAGES; page++) {
       const json = (await this.fetchJson(this.url(bounds, { offset: String(page * PAGE) }))) as {
         reviews?: MangroveReview[];
@@ -338,7 +340,8 @@ export class ReviewMirror {
     const bySignature = new Map<string, MangroveReview>();
     const grid = new Map<string, MangroveReview[]>();
     let newest = 0;
-    for (const r of all) newest = Math.max(newest, this.put(r, bySignature, grid, bounds));
+    for (const r of all) newest = Math.max(newest, this.put(r, bySignature, grid, region));
+    this.region = region;
     this.bounds = bounds;
     this.bySignature = bySignature;
     this.grid = grid;
@@ -364,7 +367,7 @@ export class ReviewMirror {
     let added = 0;
     for (const r of json.reviews ?? []) {
       if (r.signature && this.bySignature.has(r.signature)) continue;
-      const iat = this.put(r, this.bySignature, this.grid, this.bounds);
+      const iat = this.put(r, this.bySignature, this.grid, this.region);
       this.newestIat = Math.max(this.newestIat, iat);
       if (iat) added++;
     }
@@ -379,7 +382,7 @@ export class ReviewMirror {
     const before = edited ? this.find(edited) : undefined;
     const place = before && subjectOf(before);
     if (this.ready)
-      this.put(place ? { ...r, original_sub: place } : r, this.bySignature, this.grid, this.bounds);
+      this.put(place ? { ...r, original_sub: place } : r, this.bySignature, this.grid, this.region);
   }
 
   /** The version we have of a review, by the signature of its first one. */
@@ -419,16 +422,17 @@ export class ReviewMirror {
     r: MangroveReview,
     bySignature: Map<string, MangroveReview>,
     grid: Map<string, MangroveReview[]>,
-    bounds: Bounds,
+    region: ServedRegion,
   ): number {
     const sub = subjectOf(r);
     const at = sub ? geoSubject(sub) : undefined;
-    if (!r.signature || !at || !inBounds(bounds, at.lat, at.lon)) return 0;
+    // (what we asked for has more than the region: the box around the islands too has Morocco in it)
+    if (!r.signature || !at || !inRegion(at.lat, at.lon, MARGIN_DEG, region)) return 0;
     const id = idOf(r) ?? "";
     if (this.deleted.has(id)) return 0;
     const edit = this.edits.get(id);
     if (edit && iatOf(edit) > iatOf(r)) {
-      this.put({ ...edit, original_sub: sub }, bySignature, grid, bounds);
+      this.put({ ...edit, original_sub: sub }, bySignature, grid, region);
       return iatOf(r);
     }
     // An edit replaces the version we have of the review it names (Mangrove lists only the
@@ -479,7 +483,7 @@ export class ReviewMirror {
     void full();
     setInterval(() => {
       const old = Date.now() - this.loadedAt > 24 * 3600_000;
-      if (!this.ready || old || !sameBounds(this.bounds, reviewBounds())) void full();
+      if (!this.ready || old || !sameRegion(this.region, servedRegion())) void full();
       else
         void this.feed
           .watch(() => this.update())
@@ -704,7 +708,7 @@ export function validateReviewJwt(jwt: unknown, now = Date.now()): SignedReview 
   if (action === undefined) {
     const at = geoSubject(payload.sub);
     if (!at) return "geo subject required";
-    if (!inBounds(reviewBounds(), at.lat, at.lon)) return "place outside the map";
+    if (!inRegion(at.lat, at.lon, MARGIN_DEG)) return "place outside the map";
     const name = new URL(payload.sub).searchParams.get("q")?.trim() ?? "";
     if (!name || name.length > 200) return "place name required";
     about = { action: "create", sub: payload.sub, lat: at.lat, lon: at.lon, name };

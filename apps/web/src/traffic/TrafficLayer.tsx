@@ -16,7 +16,7 @@ import { gl } from "../map/gl.ts";
 import { dotAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
-import { LABELS_START_LAYER } from "../map/style.ts";
+import { CANOPY_LAYER, LABELS_START_LAYER } from "../map/style.ts";
 import { LayerLegend } from "../ui/LayerLegend.tsx";
 import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds, refreshFlow } from "./api.ts";
 import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
@@ -40,6 +40,9 @@ const DEBOUNCE_MS = 300;
 const SHAPES_MS = 10 * 60_000;
 /** Below this zoom no traffic events are shown (or downloaded). */
 const EVENTS_MIN_ZOOM = 9;
+
+/** The report the area's list flew to, to break ties between overlapping icons. */
+export const pickedReport = new WeakMap<maplibregl.Map, string>();
 
 export const FLOW_COLORS = {
   free: "#16a34a",
@@ -101,7 +104,7 @@ const SOURCE_NAMES: Record<string, string> = {
   "schleswig-holstein": "LBV.SH",
 } satisfies Record<SourceId, string>;
 
-const below = { "owm:below-labels": true };
+const below = { "owm:below-labels": true, "owm:ground": true };
 const FREE: ExpressionSpecification = ["==", ["get", "level"], "free"];
 const empty = { type: "FeatureCollection" as const, features: [] };
 const FLOW_CASING = "#2b1d14";
@@ -151,7 +154,8 @@ const FLOW_OFFSET: ExpressionSpecification = [
 
 function addLayers(map: maplibregl.Map) {
   if (map.getSource(FLOW_SOURCE)) return;
-  const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+  const anchor = map.getTerrain() && map.getLayer(CANOPY_LAYER) ? CANOPY_LAYER : LABELS_START_LAYER;
+  const before = map.getLayer(anchor) ? anchor : undefined;
   map.addSource(FLOW_SOURCE, { type: "geojson", data: empty });
   const flow = map.getSource<GeoJSONSource>(FLOW_SOURCE);
   if (flow) compactTransfer(flow);
@@ -758,7 +762,8 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
     };
     // the layer has brief events (no texts): the popup loads the one clicked
     const onEventClick = (e: MapLayerMouseEvent) => {
-      const f = e.features?.[0];
+      const picked = pickedReport.get(map);
+      const f = e.features?.find((hit) => hit.properties.id === picked) ?? e.features?.[0];
       const id = f?.properties?.id;
       if (!f || typeof id !== "string") return;
       // the loaded report replaces what's inside `body`, not the popup's content: new content

@@ -1,4 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import { onTestFinished, vi } from "vitest";
 import recorded from "../directions/fixtures/alternatives-geisingen-reutlingen.json" with {
   type: "json",
 };
@@ -82,7 +83,7 @@ export function recordDrive({ baseline }: { baseline?: string } = {}) {
       if (main && starts.push(body.locations[0].lon) > 1) await router.reroute;
       if (costing === "bicycle" && router.bikeOffline) return new Response("", { status: 503 });
       if (costing === "pedestrian") await extras.promise;
-      if (costing !== "auto") return { trip: { summary: { time: 600 } } };
+      if (costing !== "auto") return { trip: { legs: [], summary: { time: 600 } } };
       const { trip } = recorded;
       return baseline && !main
         ? { trip: { ...trip, legs: [{ ...trip.legs[0], shape: baseline }] } }
@@ -127,3 +128,14 @@ export const OTHER_WAY = encodePolyline(
   ],
   6,
 );
+
+/** From now on the rules shared with the Android app fail. */
+export async function breakRules() {
+  const { Drive } = await import("../nav/drive.ts");
+  const failed = vi.spyOn(Drive.prototype, "moved").mockImplementation(() => {
+    throw new Error("unreachable");
+  });
+  const told = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => void [failed, told].map((spy) => spy.mockRestore()));
+  return failed;
+}

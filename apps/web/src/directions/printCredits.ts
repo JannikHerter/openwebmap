@@ -3,7 +3,13 @@ import { licenseParts } from "@openwebmap/shared/licenses";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
-import { IMAGERY_FROM, IMAGERY_SOURCE } from "../map/style.ts";
+import {
+  GROUND_FROM,
+  GROUND_LAYER,
+  IMAGERY_FROM,
+  IMAGERY_SOURCE,
+  imageryPublishers,
+} from "../map/style.ts";
 
 /**
  * The credits under the printed picture of a route. On paper nobody can click a link, so its
@@ -20,23 +26,20 @@ export function mapCredit(map: MapLibreMap): Node[] {
 }
 
 /**
- * The credit lines of the aerial photos in the map's present view: none without satellite,
+ * The credit lines of the aerial photos in the map's present view: none without photos,
  * undefined if they can't be had. `tilted` as in places' sourcesInView: the view mixes zooms.
  */
 export async function photoCredits(
   map: MapLibreMap,
   tilted: boolean,
 ): Promise<string[] | undefined> {
-  const zoom = map.getZoom();
-  if (!map.getSource(IMAGERY_SOURCE) || zoom < IMAGERY_FROM) return [];
-  const b = map.getBounds();
-  // rounded as the credit line on the screen (LayersPanel.tsx ImageryCredit)
-  const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v) => v.toFixed(2));
+  const ground = !!map.getLayer(GROUND_LAYER);
+  if (!map.getSource(IMAGERY_SOURCE) || map.getZoom() < (ground ? GROUND_FROM : IMAGERY_FROM))
+    return [];
   try {
-    const res = await fetch(
-      `/api/places/v1/imagery/sources?bbox=${bbox.join(",")}&zoom=${Math.floor(zoom)}${tilted ? "&tilted=1" : ""}`,
-      { signal: withTimeout(undefined, PUBLISHERS_MS) },
-    );
+    const res = await fetch(imageryPublishers(map, ground, tilted), {
+      signal: withTimeout(undefined, PUBLISHERS_MS),
+    });
     if (!res.ok) return undefined;
     return ((await res.json()) as ImagerySourcesResponse).sources.map((s) => s.attribution);
   } catch {

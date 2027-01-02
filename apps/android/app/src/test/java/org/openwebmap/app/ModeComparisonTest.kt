@@ -59,7 +59,7 @@ class ModeComparisonTest : ViewModelTestBase() {
         assertSame(walks, vm.ui.value.routes)
         assertEquals(0, vm.ui.value.selectedRoute)
         assertTrue(http.to(route).isEmpty() && http.to(labels).isEmpty())
-        assertTrue(vm.ui.value.routeWarnings.isNotEmpty())
+        assertTrue(vm.ui.value.routeWarnings?.warnings?.isNotEmpty() == true)
 
         vm.loadRoutes(keepShown = true, refreshLocation = true)
         idle()

@@ -79,6 +79,7 @@ RT_RELAY_URL="${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 # (transit-walks.py, docs/data-sources/transit.md#walks-between-stops)
 WALKS="$T/walks.txt"
 WALKS_WANTED="$T/build/walks-wanted.txt"
+STATION_WAYS="$T/build/station-ways.txt"
 what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$DATA/logs"
@@ -206,9 +207,12 @@ prepare_feed() { # feed id
   stamp+="${own[*]}"
   echo "/transit/build/feeds/$id" >"$out.path"
   if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then return; fi
-  rm -rf "$out" "$out.from"
+  rm -rf "$out" "$out.from" "$out.misplaced" "$out.one-night"
   python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${own[@]}" >&2 || rc=$?
   if [[ $rc == 0 ]]; then
+    # (for the report: the publisher can put these right)
+    sed -n "s/^ *\(.* stops in a wrong place: \)/- **$id**: \1/p" "$out.log" >"$out.misplaced" || true
+    sed -n "s/^ *\(.* that also run in the service day before: \)/- **$id**: \1/p" "$out.log" >"$out.one-night" || true
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
     return 28
@@ -266,6 +270,11 @@ prepare_feeds() {
         if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then ids+=("$id"); fi
       done < <(printf '%s\n' "${again[@]}" | sort -u)
     fi
+  done
+  # (the folders are gone when transit-feeds.py writes the day's report)
+  local what
+  for what in misplaced one-night; do
+    find "$T/build/feeds" -maxdepth 1 -name "*.$what" -size +0 -print0 | sort -z | xargs -0r cat >"$T/build/$what.md"
   done
 }
 
@@ -486,6 +495,7 @@ run_import() { # config file name (in data/transit/build), extra args...
   # shellcheck disable=SC2086 # (options, split on purpose)
   docker run -d --name "$IMPORT_NAME" $limit --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
     -e NIGIRI_WALKS=/transit/walks.txt -e NIGIRI_WALKS_WANTED=/transit/build/walks-wanted.txt \
+    -e NIGIRI_WAYS=/transit/build/station-ways.txt \
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build -e NIGIRI_MERGE_KEEP="${TRANSIT_KEEP[*]}" \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null ||
     { echo "the import container didn't start" >&2; exit 1; }
@@ -534,6 +544,24 @@ build_osr() {
   run_import config-osr.yml --filter osr
 }
 
+# The stations' exits and the ways to the platforms, only from the folders used for this import:
+# station-exits.json for the transit service, station-ways.txt for the changes over the street (add_walks.cc).
+station_exits() {
+  local exits="$T/build/station-exits.json" id folder with_ways=()
+  rm -f "$exits"
+  : >"$STATION_WAYS"
+  for id in "${CONFIG_DATASETS[@]}"; do
+    folder="$T/build/feeds/$id"
+    if [[ -f "$folder.from" && -s "$folder/pathways.txt" ]]; then with_ways+=("$id=$folder"); fi
+  done
+  if ((${#with_ways[@]})) &&
+    ! python3 -I "$ROOT/scripts/data/transit-exits.py" --ways "$STATION_WAYS" "${with_ways[@]}" >"$exits"; then
+    echo "    could not read the stations' exits, leaving them out" >&2
+    rm -f "$exits"
+    : >"$STATION_WAYS"
+  fi
+}
+
 build() {
   # a build that fails from here on mustn't be swapped in by `swap` later
   rm -f "$T/build/data/.import-done"
@@ -552,6 +580,7 @@ build() {
     prepare_feeds
     write_config "$T/build/config.yml" 1
     grep -E '^    [a-z0-9-]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
+    station_exits
     rm -f "$T/build/data/logs/tt.txt" "$WALKS_WANTED"
     if run_import config.yml; then break; fi
     if disk_full "$T/build"; then no_room "the import"; fi
@@ -576,6 +605,15 @@ build() {
   echo "$feeds_used" >"$T/build/data/.feeds"
   write_gbfs_feeds "$T/build/data"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
+  python3 -I "$ROOT/scripts/data/transit-short-transfers.py" "$T/build" "${CONFIG_DATASETS[@]}"
+  # the stops whose timetable ends, for the apps to say so (without it they say "no departures")
+  local ended="$T/build/data/ended-stops.sqlite"
+  rm -f "$ended"
+  if ! printf '%s\n' "${TRANSIT_PREPARE[@]}" |
+    python3 -I "$ROOT/scripts/data/transit-ended.py" "$T/feeds" "$ended" "$FIRST_DAY" "$DAYS" "${CONFIG_DATASETS[@]}"; then
+    echo "    could not look for timetables that end" >&2
+    rm -f "$ended" "$ended.part"
+  fi
   # Match live predictions and notices only to this import. A failed index loses
   # those updates, never a timetable or a day of other publishers' predictions.
   local calls="$T/build/data/gtfsrt.sqlite"
@@ -585,15 +623,9 @@ build() {
     echo "    realtime index unavailable" >&2
     rm -f "$calls"
   fi
-  # Only the DELFI folder used for this import. No stale exits on a build without it.
-  local exits="$T/build/data/station-exits.json" de="$T/build/feeds/de"
-  rm -f "$exits"
-  if [[ " ${CONFIG_DATASETS[*]} " == *" de "* && -f "$de.from" && -s "$de/pathways.txt" ]]; then
-    if ! python3 -I "$ROOT/scripts/data/transit-exits.py" "$de" >"$exits"; then
-      echo "    could not read DELFI station exits, leaving them out" >&2
-      rm -f "$exits"
-    fi
-  fi
+  # (for the transit service, which walks to the exits itself)
+  rm -f "$T/build/data/station-exits.json"
+  if [[ -s "$T/build/station-exits.json" ]]; then mv "$T/build/station-exits.json" "$T/build/data/"; fi
   # Optional, like the forecast on a ride. Never carry yesterday's index into a new
   # build or let a missing forecast prevent the timetables from going live.
   local forecasts="$T/build/data/occupancy.sqlite" archive="$T/build/occupancy.zip"

@@ -1,5 +1,5 @@
 import { flowLevel } from "@openwebmap/shared";
-import { transverseMercator } from "../projections.ts";
+import { transverseMercator } from "@openwebmap/shared/projections";
 import { lineAround, POINT_RADIUS_M, POINT_REACH_M } from "../road-point.ts";
 import { germanTime } from "../schedule.ts";
 import type { LocatedEdge } from "../valhalla.ts";
@@ -99,7 +99,7 @@ export function createMadridFlowSource(): TrafficSource {
       name: "Madrid – tráfico en tiempo real (M-30, datos adaptados)",
       country: "ES",
       publisher: "Ayuntamiento de Madrid",
-      license: "CC BY 4.0",
+      license: "CC BY 4.0 · modified by OpenWebMap",
       attribution: "Ayuntamiento de Madrid (CC BY 4.0), modified",
       homepage: "https://datos.madrid.es/dataset/202087-0-trafico-intensidad",
       provides: ["flow"],

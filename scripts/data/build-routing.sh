@@ -19,6 +19,8 @@
 # VALHALLA_BUILD_IMAGE=upstream (build with the unpatched image, see below),
 # VALHALLA_BUILD_RELEASE_OSM=1 (empties region.osm.pbf once it is parsed, for a disposable
 # machine with a small disk; nothing else may need it, run download.sh osm before the next build),
+# VALHALLA_SEASON (the day whose winter limits count, MMDD, default in 15 days: the middle of the
+# month the graph is used; 0: without them),
 # VALHALLA_BUILD_CONTAINER (its name), VALHALLA_IMAGE (our Valhalla image with the program for
 # the lower bounds, default: built from this checkout). 24 min for DE + NL + BE + LU with 6 threads (incl.
 # the first elevation download); peak RAM ~10–12 GB with Valhalla's 1 GB tile cache.
@@ -130,6 +132,10 @@ build() {
       cache_options=', "use_lru_mem_cache": true, "lru_mem_cache_hard_control": true' ;;
     *) echo "VALHALLA_BUILD_HARD_CACHE must be 0 or 1" >&2; exit 1 ;;
   esac
+  local season="${VALHALLA_SEASON:-$(date -d '+15 days' +%m%d)}"
+  # (a leap year: 29 February is a day)
+  [[ $season == 0 ]] || { [[ $season =~ ^[0-9]{4}$ ]] && date -d "2028$season" >/dev/null 2>&1; } ||
+    { echo "VALHALLA_SEASON must be a day as MMDD, or 0" >&2; exit 1; }
   local storage=${VALHALLA_BUILD_STORAGE:-plain}
   case "$storage" in
     plain) ;;
@@ -185,6 +191,7 @@ build() {
   fi
 
   local threads="${VALHALLA_BUILD_THREADS:-$(nproc)}"
+  log "winter limits: those of $season (MMDD, 0: none)"
   log "building the routing graph with $threads threads (tile cache ${cache_mb} MB each${cache_options:+, hard LRU}${VALHALLA_BUILD_MEMORY:+, memory limit $VALHALLA_BUILD_MEMORY})"
   # The build's tile cache per thread (see the header): the image merges its defaults into
   # this file and keeps the value; it is set back to Valhalla's default for serving below
@@ -200,6 +207,7 @@ build() {
     -e use_tiles_ignore_pbf=False -e build_admins=True -e build_time_zones=True \
     -e build_elevation="$elev_env" -e traffic_name=traffic -e server_threads="$threads" \
     -e serve_tiles=False -e VALHALLA_EXTRACT_MOVE=1 -e VALHALLA_RELEASE_INPUT="$release_osm" \
+    -e VALHALLA_SEASON="$season" \
     -v "$NEXT:/custom_files" "${elevation[@]}" --entrypoint bash "$build_image" -c '
       /valhalla/scripts/docker-entrypoint.sh build_tiles; code=$?
       cg=/sys/fs/cgroup
@@ -214,7 +222,7 @@ build() {
     exit 1
   fi
   check_admins "$NEXT/admins.sqlite"
-  python3 -I - "$NEXT/valhalla.json" "$hard_cache" "$cache_mb" <<'PY'
+  python3 -I - "$NEXT/valhalla.json" "$hard_cache" "$cache_mb" "$variant" <<'PY'
 import json, os, sys
 c = json.load(open(sys.argv[1]))
 m = c["mjolnir"]
@@ -225,6 +233,9 @@ if sys.argv[2] == "1":
     for k in options:
         m[k] = False
 m["max_cache_size"] = 1000000000  # Valhalla's default: serving as before
+# speeds that follow the limits (valhalla-build/speed-limits.patch): build-offline.sh asks for it
+if sys.argv[4] == "patched":
+    m["owm_limit_speeds"] = True
 # (a new file renamed into place: a cut here leaves the whole old one, never half of one)
 with open(sys.argv[1] + ".part", "w") as f:
     json.dump(c, f, indent=2)
@@ -380,7 +391,8 @@ wait_for_valhalla() {
 swap() {
   [[ -s "$READY/valhalla_tiles.tar" && -s "$READY/traffic.tar" && -s "$READY/region.inputs" ]] ||
     { echo "no finished build in $READY" >&2; exit 1; }
-  [[ $(<"$READY/region.inputs") == "${OSM_INPUTS[*]}" ]] ||
+  # (a published graph says itself what it was built from: regions.sh can have another list since)
+  [[ $(<"$READY/region.inputs") == "${STAGED_ROUTING_INPUTS:-${OSM_INPUTS[*]}}" ]] ||
     { echo "staged routing graph was built for different extracts" >&2; exit 1; }
   # (a graph brings the list it was built with; none when nothing is closed)
   local closed; closed="$(cat "$READY/region.closed-ferries" 2>/dev/null || true)"

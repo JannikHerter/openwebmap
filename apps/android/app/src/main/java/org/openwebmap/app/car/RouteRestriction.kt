@@ -11,5 +11,6 @@ import org.openwebmap.app.core.model.Route
 internal fun restrictionText(route: Route): Int? = when {
     route.timeRestricted -> R.string.routeTimeRestricted
     route.passesClosure -> R.string.routePassesClosure
+    route.trafficIncomplete -> R.string.routeTrafficIncomplete
     else -> null
 }

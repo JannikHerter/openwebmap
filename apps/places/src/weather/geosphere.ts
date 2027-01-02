@@ -44,7 +44,8 @@ const iso = (s: number | string | undefined) => {
 
 export function parseGeosphere(fc: { features?: GeosphereFeature[] }): Area[] {
   const out: Area[] = [];
-  for (const f of fc.features ?? []) {
+  if (!Array.isArray(fc.features)) throw new Error("GeoSphere warnings: no list");
+  for (const f of fc.features) {
     const p = f.properties ?? {};
     const severity = LEVEL[Number(p.wlevel)];
     if (!severity || p.warnid === undefined) continue;
@@ -71,7 +72,8 @@ export function parseGeosphere(fc: { features?: GeosphereFeature[] }): Area[] {
     const expires = iso(p.end);
     if (expires) warning.expires = expires;
     const area = areaOf(warning, polygons);
-    if (area) out.push(area);
+    if (!area) throw new Error("GeoSphere warnings: one without its area");
+    out.push(area);
   }
   return out;
 }

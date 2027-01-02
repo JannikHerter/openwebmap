@@ -244,6 +244,8 @@ esac
     mkdirSync(join(tmp, "bin"));
     for (const [name, body] of [
       ["curl", CURL],
+      // The feed checks don't depend on the machine's disk usage.
+      ["df", '#!/bin/sh\ncase "$*" in *pcent*) echo 40% ;; *) echo 20G ;; esac\n'],
       ["docker", "#!/bin/sh\nexit 1\n"],
       ["openssl", "#!/bin/sh\nexit 1\n"],
     ] as const) {

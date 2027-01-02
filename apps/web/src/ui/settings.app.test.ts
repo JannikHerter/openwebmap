@@ -21,7 +21,7 @@ import { catchDownloads } from "../test/downloads.ts";
 const saved = () => JSON.parse(localStorage.getItem("owm:saved") ?? "[]") as { name: string }[];
 
 /** Picks a GPX file with these waypoints in the import field. */
-async function importGpx(points: [name: string, lat: number, lon: number][]) {
+async function importGpx(points: [name: string, lat: number, lon: number][], confirm: string) {
   const input = screen.getByLabelText<HTMLInputElement>("Import places");
   const wpt = points.map(
     ([name, lat, lon]) => `<wpt lat="${lat}" lon="${lon}"><name>${name}</name></wpt>`,
@@ -31,7 +31,7 @@ async function importGpx(points: [name: string, lat: number, lon: number][]) {
   await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
   // nothing is saved before the review
   const before = saved().length;
-  const save = await screen.findByRole("button", { name: `Import ${points.length} places` });
+  const save = await screen.findByRole("button", { name: confirm });
   expect(saved()).toHaveLength(before);
   await click(save);
 }
@@ -80,10 +80,13 @@ test("saved places can be exported and imported as files", async () => {
   expect(files.map((f) => f.name)).toEqual(["openwebmap-places-2026-05-04.gpx"]);
   expect(await files[0]?.blob.text()).toContain("<name>Früh am Dom</name>");
 
-  await importGpx([
-    ["Amsterdam Centraal", 52.3791, 4.9003],
-    ["Früh", 50.9405, 6.9578],
-  ]);
+  await importGpx(
+    [
+      ["Amsterdam Centraal", 52.3791, 4.9003],
+      ["Früh", 50.9405, 6.9578],
+    ],
+    "Import 2 places",
+  );
   await screen.findByText("2 places imported.");
   expect(saved().map((p) => p.name)).toEqual(["Früh am Dom", "Amsterdam Centraal", "Früh"]);
 });
@@ -99,11 +102,14 @@ test("a full list imports only the places that fit", async () => {
     },
   });
   await click(button("Settings"));
-  await importGpx([
-    ["A", 52.3791, 4.9003],
-    ["B", 52.37, 4.9],
-    ["C", 52.36, 4.9],
-  ]);
+  await importGpx(
+    [
+      ["A", 52.3791, 4.9003],
+      ["B", 52.37, 4.9],
+      ["C", 52.36, 4.9],
+    ],
+    "Import 1 place",
+  );
   await screen.findByText("1 imported, no room for 2: you can save 3000 places at most.");
   expect(saved()).toHaveLength(MAX_SAVED);
 });
@@ -121,6 +127,7 @@ test("the settings link to the legal pages in the language of the app", async ()
     ["Source code", "https://github.com/JannikHerter/openwebmap"],
     // written by the build (third-party-licenses.ts; scripts/ci/smoke-gateway.sh checks it's served)
     ["Open-source licences", "/third-party-licenses.txt"],
+    ["Map font licence (Noto)", "/map-assets/fonts/OFL.txt"],
   ]);
   await openApp("/", { stored: { language: "de" } });
   await click(button("Einstellungen"));

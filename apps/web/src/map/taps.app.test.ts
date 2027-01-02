@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   type App,
   act,
@@ -146,6 +146,25 @@ test("a tap on a house is that house, a tap beside it a dropped pin", async () =
   await waitFor(() =>
     expect(app.$(".place-card")?.textContent).toContain("Near Kettenacker Straße 34"),
   );
+});
+
+test("a second pin at the same spot keeps its address when the first lookup times out", async () => {
+  const first = new AbortController();
+  const pending = later();
+  let retry = false;
+  const app = await openApp("/#map=18/50.9411/6.9575", {
+    routes: { "/api/search/reverse": () => (retry ? indexed : pending.promise) },
+  });
+  // Enter on the map can drop a pin at the same centre again.
+  vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(first.signal);
+  await tap(app, CAFE);
+  await press("Escape", document.body);
+  retry = true;
+  await tap(app, CAFE);
+  const card = () => app.$(".place-card")?.textContent;
+  expect(card()).toContain("Near Café Reichard");
+  await act(async () => first.abort());
+  expect(card()).toContain("Near Café Reichard");
 });
 
 // a town's name on the map, which has another one in English

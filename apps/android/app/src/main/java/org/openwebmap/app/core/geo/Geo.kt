@@ -74,6 +74,8 @@ data class Snap(
     val distanceM: Double,
     /** Distance along the line from its start to the snapped point. */
     val alongM: Double,
+    /** Another part of the line fits about as well (navigation, after a gap in the positions). */
+    val unsure: Boolean = false,
 )
 
 /**
@@ -250,6 +252,30 @@ fun bboxOf(line: List<LngLat>): BBox {
  * missing from times, speed limits and colours. Pieces get points at most this far apart.
  */
 private const val MAX_GAP_M = 1_000.0
+
+private const val MAX_TRACK_POINTS = 1500
+
+/**
+ * Taking every nth point can turn a straight motorway into a gap over 2 km. Keep the last
+ * point before each kilometre would be exceeded, then sample the rest evenly. An imported
+ * track can have real gaps, so never invent points between them. (Web: track.ts.)
+ */
+fun trackShape(track: List<LngLat>): List<LngLat> {
+    if (track.size <= MAX_TRACK_POINTS) return track
+    val keep = hashSetOf(0, track.lastIndex)
+    val metres = cumulative(track)
+    var start = 0
+    for (i in metres.indices) {
+        if (metres[i] - metres[start] > MAX_GAP_M) {
+            start = i - 1
+            keep.add(start)
+        }
+    }
+    // Every two stretches span over a kilometre: at most 390 on a 195 km track.
+    val spare = maxOf(1, MAX_TRACK_POINTS - keep.size)
+    val step = (track.size + spare - 1) / spare
+    return track.filterIndexed { i, _ -> i % step == 0 || i in keep }
+}
 
 /**
  * Splits a shape into pieces of at most `maxM` that share their end/start vertex: Valhalla's

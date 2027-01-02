@@ -61,6 +61,7 @@ internal class DocJson(
     val hn: String? = null,
     val s: Map<String, String>? = null,
     val a: List<Int> = emptyList(),
+    val m: List<String> = emptyList(),
     val pc: String? = null,
     val cc: String = "",
     val x: Map<String, String> = emptyMap(),
@@ -88,6 +89,8 @@ class DocInfo(
     val housenumbers: Int,
     /** centroids of the other ways merged into this street: lon, lat pairs */
     val points: DoubleArray,
+    /** folded names of the towns its address has besides `parts`: a village's municipality (none in older files) */
+    val around: List<String> = emptyList(),
 ) {
     /** Without an airport's codes, for a query they don't count for (`airportCodesCount`). */
     fun withoutCodes(): DocInfo =
@@ -109,7 +112,7 @@ class DocInfo(
     }
 
     private fun with(names: Map<String, String>) =
-        DocInfo(osm, names, housenumber, street, parts, postcode, countryCode, extra, extent, housenumbers, points)
+        DocInfo(osm, names, housenumber, street, parts, postcode, countryCode, extra, extent, housenumbers, points, around)
 }
 
 @Serializable
@@ -455,6 +458,7 @@ class RegionIndex(private val db: IndexDb) {
         extent = d.e?.takeIf { it.size == 4 }?.map { it / 1e6 }?.toDoubleArray(),
         housenumbers = d.h,
         points = DoubleArray(d.pts.size * 2) { i -> d.pts[i / 2].getOrElse(i % 2) { 0 } / 1e6 },
+        around = d.m,
     )
 
     /** The house numbers of a street (sorted by normalized number), empty if it has none. */
@@ -681,16 +685,6 @@ class RegionIndex(private val db: IndexDb) {
         return unionAll(lists)
     }
 
-    /** The documents and streets with house numbers of a z16 cell. */
-    fun revCell(cell: Long): Pair<IntArray, IntArray> =
-        db.query("SELECT d, s FROM rev WHERE c = ?", arrayOf(cell.toString())) {
-            val d = IntList(32)
-            decodePostings(it.blob(0), d, docs)
-            val s = IntList(8)
-            decodePostings(it.blob(1), s, docs)
-            d.toArray() to s.toArray()
-        }.firstOrNull() ?: (IntArray(0) to IntArray(0))
-
     /** The rev cells of a column x from row y0 to y1. */
     fun revColumn(x: Int, y0: Int, y1: Int): List<Pair<IntArray, IntArray>> {
         val lo = (x.toLong() shl 16) or y0.toLong()
@@ -727,9 +721,6 @@ class RegionIndex(private val db: IndexDb) {
         }
         WordList(bytes.toByteArray()).also { wordList = it }
     }
-
-    /** A name word by its id. */
-    fun word(id: Int): String? = words().get(id)
 
     companion object {
         const val REC_SIZE = 16

@@ -1,8 +1,13 @@
 package org.openwebmap.app.data
 
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class TimelineStoreTest {
-    private val store = TimelineStore(ApplicationProvider.getApplicationContext(), name = null)
+    private val store = TimelineStore(ApplicationProvider.getApplicationContext(), name = null, now = { 10_000L })
 
     @After
     fun close() = store.close()
@@ -48,12 +53,40 @@ class TimelineStoreTest {
     fun `a name asked for goes with the day of its visit`() {
         val library = LookedUpName(3_000, LngLat(9.05, 48.52), "Stadtbibliothek")
         val cafe = LookedUpName(90_000, LngLat(9.06, 48.52), "Café")
-        store.addName(library)
-        store.addName(cafe)
+        store.addName(library, store.deletionCount)
+        store.addName(cafe, store.deletionCount)
         assertEquals(setOf(library, cafe), store.names().toSet())
         store.deleteBetween(2_000, 5_000)
         assertEquals(listOf(cafe), store.names())
         store.deleteAll()
         assertEquals(emptyList<LookedUpName>(), store.names())
+    }
+
+    @Test
+    fun `a queued batch and a pending lookup cannot restore a deleted day or cleared history`() = runBlocking {
+        suspend fun delayedWrites(time: Long, delete: () -> Unit) {
+            val point = p(time)
+            store.add(listOf(point))
+            val before = store.deletionCount
+            val release = CompletableDeferred<Unit>()
+            val batch = async(start = CoroutineStart.UNDISPATCHED) {
+                release.await()
+                store.add(listOf(point))
+            }
+            val lookup = async(start = CoroutineStart.UNDISPATCHED) {
+                release.await()
+                store.addName(LookedUpName(time, point.at, "Library"), before)
+            }
+            delete()
+            release.complete(Unit)
+            batch.await()
+            assertFalse(lookup.await())
+            assertNull(store.span())
+            assertEquals(emptyList<LookedUpName>(), store.names())
+        }
+        delayedWrites(3_000) { store.deleteBetween(2_000, 5_000) }
+        delayedWrites(7_000) { store.deleteAll() }
+        store.add(listOf(p(10_001)))
+        assertEquals(listOf(p(10_001)), store.between(0, 20_000))
     }
 }

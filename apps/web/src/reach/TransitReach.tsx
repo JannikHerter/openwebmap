@@ -1,4 +1,5 @@
-import { formatDate, formatSpan } from "../lib/format.ts";
+import { formatDate } from "../lib/format.ts";
+import { formatSpan } from "../lib/formatSpan.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useCountryAt } from "../lib/region.ts";
@@ -10,7 +11,7 @@ import {
   partialTransitCoverage,
   TRANSIT_GAP_TEXTS,
 } from "../transit/coverage.ts";
-import { TransitAttribution } from "../transit/TransitPanel.tsx";
+import { TransitAttribution } from "../transit/TransitAttribution.tsx";
 import { fromLocalInput, toLocalInput } from "../transit/time.ts";
 import type { TransitArea } from "./transitArea.ts";
 
@@ -49,7 +50,9 @@ export function TransitReach({
           }}
         />
       </label>
-      {none === "no-stops" ? (
+      {none === "no-modes" ? (
+        <p className="status">{t("reachNoModes")}</p>
+      ) : none === "no-stops" ? (
         <p className="status">{outside ? t("transitNotIn", named) : t("reachNoStops")}</p>
       ) : none === "no-departures" ? (
         <p className="status">{t("reachNoDepartures")}</p>

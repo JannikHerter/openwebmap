@@ -12,6 +12,11 @@ it("keeps places, web and Android settings in step with regions.sh", () => {
   expect(readFileSync(CLIENT_FILES.kt, "utf8")).toBe(kt);
 });
 
+it("writes Kotlin that compiles for a region without islands", () => {
+  const { kt } = clientRegion({ ...readRegion(), islands: [] });
+  expect(kt).toContain("val REGION_ISLANDS: List<BBox> = listOf()\n");
+});
+
 it("uses the chosen driving limit in the real Valhalla config and leaves other limits in place", () => {
   const dir = mkdtempSync(join(tmpdir(), "owm-limits-"));
   try {

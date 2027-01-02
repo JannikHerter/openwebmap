@@ -5,6 +5,9 @@ import { encodeGraphId, TrafficArchive } from "@openwebmap/valhalla-traffic";
 import { buildTar, trafficTile } from "@openwebmap/valhalla-traffic/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LiveTrafficThread } from "../src/live-thread.ts";
+import { createApp } from "../src/server.ts";
+import { emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
+import { TrafficState } from "../src/state.ts";
 import { WriterLock } from "../src/writer-lock.ts";
 
 const TILE = encodeGraphId({ level: 2, tileId: 753001, id: 0 });
@@ -45,6 +48,39 @@ async function write() {
 }
 
 describe("LiveTrafficThread", { timeout: 60_000 }, () => {
+  it("marks the reset and partial writes until even the last poll has reached the router", async () => {
+    const state = new TrafficState();
+    for (const [id, country] of [
+      ["a", "DE"],
+      ["b", "NL"],
+    ])
+      state.register({ info: { id, country, pollIntervalS: 60 } } as TrafficSource);
+    const app = createApp({ state, live, matcher: {} as never });
+    const missing = async () =>
+      (await app.request("/routing-traffic")).headers.get("X-Owm-Traffic-Missing");
+
+    await live.init();
+    expect(await missing()).toBe("*");
+    // A feed that has no closures is ready too, once written.
+    live.set("a", new Map());
+    const partial = write();
+    const closure = { ...emptySnapshot(), edgeSpeeds: speed(3, 0) };
+    state.update("b", closure, 0);
+    live.set("b", closure.edgeSpeeds);
+    await partial;
+    expect(read(3)).toBeUndefined();
+    expect(await missing()).toBe("nl");
+    await write();
+    expect(read(3)).toBe(0);
+    expect(await missing()).toBe("none");
+    // A feed that is down doesn't leave its whole country loading.
+    state.markError("b", new Error("offline"));
+    for (const id of state.expire(300_000)) live.drop(id);
+    await write();
+    expect(read(3)).toBeUndefined();
+    expect(await missing()).toBe("none");
+  });
+
   it("writes the sources' speeds, drops them and cleans up at the end", async () => {
     await live.init();
     live.set("b", speed(3, 40));
@@ -82,8 +118,10 @@ describe("LiveTrafficThread", { timeout: 60_000 }, () => {
     renameSync(`${tarPath}.new`, tarPath);
     expect(await live.fileReplaced()).toBe(true);
     await live.reopen();
+    expect(live.status.missingSources).toBeUndefined();
     expect(await write()).toEqual([{ edges: 0, changed: 0 }]);
     expect(read(3)).toBeUndefined();
+    expect(live.status.missingSources).toEqual(["a", "b"]);
     expect(await live.fileReplaced()).toBe(false);
   });
 

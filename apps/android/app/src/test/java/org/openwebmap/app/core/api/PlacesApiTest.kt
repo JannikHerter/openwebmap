@@ -34,7 +34,7 @@ class PlacesApiTest {
         assertEquals("/api/places/v1/image/def?src=y", media.photos.single().smallUrl)
         assertEquals("A. Author", media.photos.single().author)
         assertEquals("Wikipedia", media.description!!.source)
-        assertEquals("de", media.description!!.lang)
+        assertEquals("de", media.description.lang)
         val asked = http.to("/api/places/v1/media").single().query.toMap()
         assertEquals("50.941300", asked["lat"])
         assertEquals("6.958300", asked["lon"])
@@ -163,7 +163,7 @@ class PlacesApiTest {
     @Test
     fun `weather warnings at points are asked for at four decimals, with the publisher's texts in a language`() = runTest {
         http.on("/api/places/v1/warnings") { ok(org.openwebmap.app.testing.fixture("places/warnings.json")) }
-        val warnings = api.warnings(listOf(org.openwebmap.app.core.geo.LngLat(6.95831, 50.94129), org.openwebmap.app.core.geo.LngLat(5.1, 52.09)))
+        val warnings = api.warnings(listOf(org.openwebmap.app.core.geo.LngLat(6.95831, 50.94129), org.openwebmap.app.core.geo.LngLat(5.1, 52.09)))!!.warnings
         assertEquals("6.9583,50.9413;5.1000,52.0900", http.to("/api/places/v1/warnings").single().param("points"))
         assertEquals(listOf("severe", "moderate"), warnings.map { it.severity })
         // DWD writes German; KNMI Dutch with an English translation; French has neither
@@ -182,24 +182,31 @@ class PlacesApiTest {
             assertTrue(source in sources)
             assertEquals("Severe gusts", swiss.copy(source = source).textIn("fr")?.headline)
         }
-        // no points, no question; no answer, no warnings
+        // No points, no request. HTTP errors and older servers leave coverage unknown.
         http.requests.clear()
-        assertEquals(emptyList<WeatherWarning>(), api.warnings(emptyList()))
+        assertEquals(WarningsResponse(emptyList()), api.warnings(emptyList()))
         assertTrue(http.requests.isEmpty())
         http.on("/api/places/v1/warnings") { HttpResponse(502, "") }
-        assertEquals(emptyList<WeatherWarning>(), api.warnings(listOf(dom.lngLat)))
+        assertNull(api.warnings(listOf(dom.lngLat)))
+        http.on("/api/places/v1/warnings") { ok("""{"warnings":[]}""") }
+        assertEquals(WarningsResponse(emptyList()), api.warnings(listOf(dom.lngLat)))
+        http.on("/api/places/v1/warnings") { ok("""{"warnings":[],"coverage":["covered"]}""") }
+        assertEquals(listOf("covered"), api.warnings(listOf(dom.lngLat))!!.coverage)
+        assertTrue(api.warnings(listOf(dom.lngLat, dom.lngLat))!!.coverage.isEmpty())
     }
 
     @Test
     fun `the air quality of the nearest station`() = runTest {
         http.on("/api/places/v1/air") { ok(org.openwebmap.app.testing.fixture("places/air-koeln.json")) }
-        val air = api.air(dom.lngLat)!!
+        val air = api.air(dom.lngLat)!!.air!!
         assertEquals("Köln Turiner Straße", air.station)
         assertEquals(listOf("PM2.5", "PM10", "NO2"), air.components.map { it.code })
         assertEquals("%.5f".format(java.util.Locale.ROOT, dom.lngLat.lat), http.to("/api/places/v1/air").single().param("lat"))
         assertEquals("1", http.to("/api/places/v1/air").single().param("eea"))
         assertEquals("1", http.to("/api/places/v1/air").single().param("national"))
         http.on("/api/places/v1/air") { ok("{}") }
+        assertEquals(null, api.air(dom.lngLat)!!.air)
+        http.on("/api/places/v1/air") { HttpResponse(503, "") }
         assertEquals(null, api.air(dom.lngLat))
     }
 
@@ -210,7 +217,7 @@ class PlacesApiTest {
         http.on("/api/places/v1/air/stations") {
             ok("""{"stations":[{"id":"eea:LU0102A","lon":5.97694,"lat":49.50504,"index":1,"source":"EEA","provisional":true}]}""")
         }
-        assertTrue(api.air(at)!!.provisional)
+        assertTrue(api.air(at)!!.air!!.provisional)
         assertTrue(api.airStations()!!.single().provisional)
     }
 
@@ -250,6 +257,20 @@ class PlacesApiTest {
         val forecast = measured.copy(forecast = true)
         assertEquals("$radar/202612111500/image?forecast=1&sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", forecast))
         assertEquals("$radar/forecast/around?sources=opera", radarAroundUrl("https://example.org", forecast))
+    }
+
+    @Test
+    fun `indicative outdoor observations stay unindexed and keep their contributor`() = runTest {
+        http.on("/api/places/v1/air/stations") {
+            ok("""{"stations":[],"sensors":[{"id":"airgradient:12","monitorId":12,"contributor":"Example","source":"AirGradient","license":"CC BY-SA 4.0","lon":44.5,"lat":40.2,"components":[{"code":"PM2.5","value":12.3,"unit":"µg/m³"}]}]}""")
+        }
+        val sensor = org.openwebmap.app.core.model.mapAirStations(api.airStations()!!).single()
+        assertEquals("1", http.to("/api/places/v1/air/stations").single().param("sensors"))
+        assertNull(sensor.index)
+        assertEquals(12L, sensor.monitorId)
+        assertEquals("Example", sensor.contributor)
+        assertEquals("CC BY-SA 4.0", sensor.license)
+        assertEquals("PM2.5", sensor.components.single().code)
     }
 
     @Test

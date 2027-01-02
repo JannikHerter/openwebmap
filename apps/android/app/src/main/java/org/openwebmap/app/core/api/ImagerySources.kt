@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.BBox
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.floor
 
 /*
@@ -61,25 +62,37 @@ data class CreditLine(val named: Set<String> = emptySet(), val shown: Boolean = 
 /** Below this map zoom the style has no imagery, the normal map shows (web: map/style.ts `IMAGERY_FROM`). */
 const val IMAGERY_FROM = 5.0
 
+/** Local colour under the vector map. Include the coarsest tiles near the horizon. */
+const val GROUND_FROM = 16.5
+private const val GROUND_MIN_ZOOM = 15
+
 /** How often a failed request is made again while the map stays where it is (web: `CREDIT_RETRIES`). */
 private const val CREDIT_RETRIES = 5
 
 /** The notes for a view the map stopped at: after a failed request the next try's too (2, 4, … 32 s later). */
-fun imageryNotes(http: Http, box: BBox, zoom: Double, tilted: Boolean = false): Flow<ImageryNote> = flow {
+fun imageryNotes(http: Http, box: BBox, zoom: Double, tilted: Boolean = false, ground: Boolean = false): Flow<ImageryNote> = flow {
     for (retry in 0..CREDIT_RETRIES) {
         delay(if (retry == 0) 300L else 1_000L shl retry)
-        val note = imageryNote(http, box, zoom, tilted)
+        val note = imageryNote(http, box, zoom, tilted, ground)
         emit(note)
         if (note != ImageryNote.Unknown) break
     }
 }
 
 /** The note for this view. `tilted`: pitched, the map mixes tile zooms. */
-suspend fun imageryNote(http: Http, box: BBox, zoom: Double, tilted: Boolean = false): ImageryNote {
+suspend fun imageryNote(http: Http, box: BBox, zoom: Double, tilted: Boolean = false, ground: Boolean = false): ImageryNote {
     // no aerial tiles this far out: nothing to credit, and no area to name to the service
-    if (zoom < IMAGERY_FROM) return ImageryNote.ZoomIn
-    val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.2f", it) }
-    val query = listOf("bbox" to bbox, "zoom" to floor(zoom).toInt().toString()) + if (tilted) listOf("tilted" to "1") else emptyList()
+    if (zoom < (if (ground) GROUND_FROM else IMAGERY_FROM)) return ImageryNote.ZoomIn
+    // Round outwards: don't lose a publisher at the edge or round a street to a point.
+    val bbox = listOf(box.west, box.south, box.east, box.north).mapIndexed { i, v ->
+        String.format(Locale.ROOT, "%.2f", (if (i < 2) floor(v * 100) else ceil(v * 100)) / 100)
+    }.joinToString(",")
+    val z = if (ground) GROUND_MIN_ZOOM - 1 else floor(zoom).toInt()
+    val query = buildList {
+        add("bbox" to bbox)
+        add("zoom" to z.toString())
+        if (ground) add("ground" to "1") else if (tilted) add("tilted" to "1")
+    }
     val res = try {
         http.get("/api/places/v1/imagery/sources", query)
     } catch (_: ApiException) {

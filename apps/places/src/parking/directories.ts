@@ -1,4 +1,5 @@
 import { instant, type ParkingFeed, type Reading } from "./readings.ts";
+import utrechtIds from "./utrecht.json" with { type: "json" };
 
 /** One directory per store. A failed refresh never extends the old directory's lifetime. */
 function daily<T>() {
@@ -114,11 +115,35 @@ interface Dynamic {
   };
 }
 
+// Both directories include cities outside Utrecht's CC0 grant.
+const UTRECHT: ParkingFeed["bounds"] = [5.08, 52.075, 5.14, 52.11];
+
+export function publicUtrecht(index: Index, directory: "municipal" | "current") {
+  const [w, s, e, n] = UTRECHT;
+  return index.parkingFacilities.filter((f) => {
+    const p = f?.locationForDisplay;
+    const url = `${SPDP}/dynamic/${f?.identifier}`;
+    return (
+      p?.coordinatesType === "WGS84" &&
+      Number.isFinite(p.longitude) &&
+      p.longitude >= w &&
+      p.longitude <= e &&
+      Number.isFinite(p.latitude) &&
+      p.latitude >= s &&
+      p.latitude <= n &&
+      /^[a-f0-9-]{36}$/.test(f.identifier) &&
+      f.limitedAccess === false &&
+      // The city's static export uses HTTP. Only request current HTTPS endpoints.
+      (f.dynamicDataUrl === url ||
+        (directory === "municipal" && f.dynamicDataUrl === url.replace("https:", "http:")))
+    );
+  });
+}
+
 export function utrecht(): ParkingFeed {
   const directory = daily<Index["parkingFacilities"]>();
-  // The city's directory also lists facilities elsewhere. Its licence covers Utrecht only.
-  const bounds: ParkingFeed["bounds"] = [5.08, 52.075, 5.14, 52.11];
-  const [w, s, e, n] = bounds;
+  // Generated from the city's static distribution by apps/places/scripts/utrecht-parking.ts.
+  const ids = new Set(utrechtIds);
   return {
     id: "utrecht",
     country: "NL",
@@ -126,32 +151,11 @@ export function utrecht(): ParkingFeed {
     license: "CC0 1.0",
     homepage:
       "https://open.utrecht.nl/dataset/p-route-parkeren/3b37d18c-f1f0-44a4-b015-eb5ba552f5ff",
-    bounds,
+    bounds: UTRECHT,
     async load(read) {
       const sites = await directory(async () => {
-        const city = await read.json<Index>(
-          "https://data.utrecht.nl/sites/default/files/open-data/p-route-autoparkeren.json",
-        );
-        const ids = new Set(
-          city.parkingFacilities
-            .filter((p) => p?.limitedAccess === false && p.dynamicDataUrl)
-            .map((p) => p.identifier),
-        );
         const current = await read.json<Index>(SPDP);
-        const selected = current.parkingFacilities.filter((f) => {
-          const p = f?.locationForDisplay;
-          return (
-            p?.coordinatesType === "WGS84" &&
-            p.longitude >= w &&
-            p.longitude <= e &&
-            p.latitude >= s &&
-            p.latitude <= n &&
-            ids.has(f.identifier) &&
-            /^[a-f0-9-]{36}$/.test(f.identifier) &&
-            f.limitedAccess === false &&
-            f.dynamicDataUrl === `${SPDP}/dynamic/${f.identifier}`
-          );
-        });
+        const selected = publicUtrecht(current, "current").filter((f) => ids.has(f.identifier));
         if (!selected.length || selected.length > 20)
           throw new Error("Unexpected P-route directory size");
         return selected;

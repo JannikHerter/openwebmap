@@ -17,8 +17,12 @@ import { expectedOf, nameHash, prefixOf, TopK, typeableName } from "./gen.ts";
 type Sample = { text: string; place: ExpectedPlace };
 
 export function regionSampler(codes: string[], bbox: string, count: number, seed: number) {
-  const [west = NaN, south = NaN, east = NaN, north = NaN] = bbox.split(",").map(Number);
-  if (!(west < east && south < north)) throw new Error(`Invalid regional bounds: ${bbox}`);
+  // (several with a semicolon between them: the region and its islands)
+  const boxes = bbox.split(";").map((box) => {
+    const [west = NaN, south = NaN, east = NaN, north = NaN] = box.split(",").map(Number);
+    if (!(west < east && south < north)) throw new Error(`Invalid regional bounds: ${bbox}`);
+    return [west, south, east, north] as const;
+  });
   if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(seed))
     throw new Error("Expected an integer seed and a positive number of samples per kind");
   const pools = new Map(
@@ -40,7 +44,7 @@ export function regionSampler(codes: string[], bbox: string, count: number, seed
     if (d?.country_code !== code || !d?.centroid) return;
     if (d.osm_key === "place" && d.osm_value === "postcode") return;
     const [lon, lat] = d.centroid;
-    if (!(lon >= west && lon <= east && lat >= south && lat <= north)) return;
+    if (!boxes.some(([w, s, e, n]) => lon >= w && lon <= e && lat >= s && lat <= n)) return;
     const place = expectedOf(d);
     const name = place.name?.trim();
     if (typeableName(name)) country.full_name.push(rank, { text: name, place });
@@ -111,7 +115,7 @@ if (import.meta.main) {
     [
       "-ec",
       `source "$1"
-       printf "%s\\n" "$TILES_BBOX" "\${OVERTURE_COUNTRIES[*],,}"
+       printf "%s\\n" "$TILES_BOXES" "\${OVERTURE_COUNTRIES[*],,}"
        printf "%s.jsonl.zst\\n" "\${PHOTON_COUNTRIES[@]##*/}"`,
       "region",
       script,

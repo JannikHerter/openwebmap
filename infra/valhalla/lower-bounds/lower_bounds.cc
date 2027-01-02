@@ -16,8 +16,10 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <mutex>
+#include <utility>
 
 using namespace valhalla::baldr;
 
@@ -27,9 +29,11 @@ namespace thor {
 const std::vector<LowerBoundsMetric>& LowerBoundsMetrics() {
   // The clients' profiles: apps/web/src/directions/valhalla.ts (its test compares them). A
   // request gets the first one that fits, so the ones with the higher costs come first.
-  // Cars, trucks and motorcycles share a file: their costs hardly differ on the roads of a long
-  // route. The bicycles' do: with one file for all four they would look at six times the roads.
+  // Its file may be missing (a graph built before it had one): then the next one that fits. Trucks
+  // stay in the cars' file for that. With only that one they look at twice the roads, as cars are
+  // faster on most of them. Bicycles differ more: one file for all four would mean six times.
   static const std::vector<LowerBoundsMetric> metrics = {
+      {"truck", true, {{"truck", "{}"}}},
       {"road", true, {{"auto", "{}"}, {"truck", "{}"}, {"motorcycle", "{}"}}},
       {"bicycle-city", false, {{"bicycle", R"({"bicycle_type":"Hybrid"})"}}},
       {"bicycle-electric",
@@ -98,8 +102,10 @@ float Scale(const Costing& costing, const Costing::Options& profile) {
   return ratio < kSlowestRider || ratio > kFastestRider ? 0.f : std::min(1.f, 1.f / ratio);
 }
 
-LowerBoundsFit
-FittingFile(const std::string& directory, const Options& options, GraphReader& reader) {
+LowerBoundsFit FittingFile(const std::string& directory,
+                           const Options& options,
+                           GraphReader& reader,
+                           const std::function<void()>* interrupt) {
   static const auto references = [] {
     std::vector<std::pair<const LowerBoundsMetric*, Costing>> all;
     for (const auto& metric : LowerBoundsMetrics()) {
@@ -121,7 +127,9 @@ FittingFile(const std::string& directory, const Options& options, GraphReader& r
       continue;
     }
     if (const auto scale = Scale(costing->second, reference.options()); scale > 0.f) {
-      return {LowerBoundsFile::Get(directory, *metric, reader), scale};
+      if (auto file = LowerBoundsFile::Get(directory, *metric, reader, interrupt)) {
+        return {std::move(file), scale};
+      }
     }
   }
   return {};
@@ -144,8 +152,10 @@ LowerBoundsFinder::LowerBoundsFinder(const boost::property_tree::ptree& thor)
   }
 }
 
-LowerBoundsFit LowerBoundsFinder::Find(const Options& options, GraphReader& reader) const {
-  auto fit = FittingFile(directory_, options, reader);
+LowerBoundsFit LowerBoundsFinder::Find(const Options& options,
+                                       GraphReader& reader,
+                                       const std::function<void()>* interrupt) const {
+  auto fit = FittingFile(directory_, options, reader, interrupt);
   const auto required = required_beyond_.find(options.costing_type());
   if (!fit && required != required_beyond_.end()) {
     double distance = 0;
@@ -234,25 +244,52 @@ uint64_t LowerBoundsFile::Costs(const LowerBoundsMetric& metric) {
 
 std::shared_ptr<const LowerBoundsFile> LowerBoundsFile::Get(const std::string& directory,
                                                             const LowerBoundsMetric& metric,
-                                                            GraphReader& reader) {
+                                                            GraphReader& reader,
+                                                            const std::function<void()>* interrupt) {
+  // The graph is fixed for the life of the router. Remember both the files we can use
+  // and those we refused (null), just as long as the graph's tile fingerprints.
+  struct Graph {
+    std::unordered_map<std::string, std::shared_ptr<const LowerBoundsFile>> files;
+    std::timed_mutex opening;
+    Fingerprints fingerprints;
+  };
   static std::mutex mutex;
-  static std::unordered_map<std::string, std::shared_ptr<const LowerBoundsFile>> files;
+  static std::unordered_map<std::string, Graph> graphs;
   const std::string path = directory + "/" + metric.name + ".bounds";
-  std::lock_guard<std::mutex> lock(mutex);
-  const auto known = files.find(path);
-  if (known != files.end()) {
+  std::unique_lock lookup(mutex);
+  auto& graph = graphs[reader.GetTileSetLocation()];
+  if (const auto known = graph.files.find(path); known != graph.files.end()) {
+    return known->second;
+  }
+  lookup.unlock();
+
+  // One worker checks the graph at a time. Already open files never wait for disk reads.
+  // A request can go away while waiting, or while checking the tiles in Open.
+  std::unique_lock opening(graph.opening, std::defer_lock);
+  while (!opening.try_lock_for(std::chrono::milliseconds(20))) {
+    if (interrupt) {
+      (*interrupt)();
+    }
+  }
+  if (interrupt) {
+    (*interrupt)();
+  }
+  // Another worker may have opened this very file while we waited.
+  if (const auto known = graph.files.find(path); known != graph.files.end()) {
     return known->second;
   }
   std::shared_ptr<LowerBoundsFile> file(new LowerBoundsFile());
-  const auto problem = file->Open(path, metric, reader);
+  const auto problem = file->Open(path, metric, reader, graph.fingerprints, interrupt);
   if (problem.empty()) {
     LOG_INFO("Lower bounds " + path + ": " + std::to_string(file->tables_.header->vertices) + " vertices" +
              (file->tables_.packed ? ", packed" : ""));
   } else {
-    LOG_WARN("No lower bounds, long routes will be slow: " + path + " " + problem);
+    LOG_WARN("No lower bounds, long routes will be slow if no other file fits: " + path + " " + problem);
     file.reset();
   }
-  return files[path] = file;
+  // Read under either lock, insert under both. An interrupted Open leaves no entry.
+  lookup.lock();
+  return graph.files[path] = file;
 }
 
 LowerBoundsFile::~LowerBoundsFile() {
@@ -264,8 +301,11 @@ LowerBoundsFile::~LowerBoundsFile() {
   }
 }
 
-std::string
-LowerBoundsFile::Open(const std::string& path, const LowerBoundsMetric& metric, GraphReader& reader) {
+std::string LowerBoundsFile::Open(const std::string& path,
+                                  const LowerBoundsMetric& metric,
+                                  GraphReader& reader,
+                                  Fingerprints& fingerprints,
+                                  const std::function<void()>* interrupt) {
   fd_ = open(path.c_str(), O_RDONLY | O_CLOEXEC);
   if (fd_ < 0) {
     return "can't be opened";
@@ -294,14 +334,39 @@ LowerBoundsFile::Open(const std::string& path, const LowerBoundsMetric& metric, 
     return "was made for other costs";
   }
 
-  // Node ids are only the same within one build of the graph.
+  // Every file has its own costs but the same road graph. Check every fingerprint, reading
+  // a tile only once even if the request that read it was interrupted.
   tiles_.reserve(header->tiles);
-  for (const auto* tile = tables_.tiles; tile != tables_.tiles + header->tiles; ++tile) {
-    const auto graph_tile = reader.GetGraphTile(GraphId(tile->id));
-    if (!graph_tile || Fingerprint(*graph_tile) != tile->fingerprint) {
-      return "belongs to another road graph";
+  fingerprints.reserve(header->tiles);
+  constexpr uint64_t kBatch = 64;
+  for (uint64_t first = 0; first < header->tiles; first += kBatch) {
+    const auto end = std::min(first + kBatch, header->tiles);
+    // A tile can take several MB. Ask for just the pages with these headers at once,
+    // before waiting for any of them (the container's warm-up may not have got to them).
+    for (auto i = first; i != end; ++i) {
+      const auto id = tables_.tiles[i].id;
+      if (!fingerprints.contains(id)) {
+        reader.PrefetchGraphTileHeader(GraphId(id));
+      }
     }
-    tiles_.emplace(tile->id, tile);
+    for (auto i = first; i != end; ++i) {
+      const auto& tile = tables_.tiles[i];
+      auto known = fingerprints.find(tile.id);
+      if (known == fingerprints.end()) {
+        const auto graph_tile = reader.GetGraphTile(GraphId(tile.id));
+        if (!graph_tile) {
+          return "belongs to another road graph";
+        }
+        known = fingerprints.emplace(tile.id, Fingerprint(*graph_tile)).first;
+      }
+      if (known->second != tile.fingerprint) {
+        return "belongs to another road graph";
+      }
+      tiles_.emplace(tile.id, &tile);
+    }
+    if (interrupt) {
+      (*interrupt)();
+    }
   }
   return "";
 }
@@ -393,6 +458,29 @@ void LowerBounds::Init(const LowerBoundsFit& fit, bool to, const std::vector<End
       }
     });
   }
+}
+
+// A cheapest path in the hierarchy goes up from both ends to a common vertex.
+uint32_t LowerBounds::Between(const LowerBounds& other) const {
+  uint64_t best = kNone;
+  for (const auto& [vertex, cost] : from_ends_) {
+    const auto it = other.from_ends_.find(vertex);
+    if (it != other.from_ends_.end()) {
+      best = std::min(best, uint64_t{cost} + it->second);
+    }
+  }
+  return best == kNone ? 0 : static_cast<uint32_t>(best);
+}
+
+float LowerBounds::Opposite(const GraphId& node, uint32_t between) {
+  const auto vertex = VertexOf(node);
+  if (vertex == kNone) {
+    return 0.f;
+  }
+  // Going via this node can't be cheaper than the best way between the ends. Subtract
+  // the part we already know in integer units, before rounding to seconds.
+  const auto cost = Slot(vertex);
+  return cost < kFetched && cost < between ? (between - cost) * seconds_per_unit_ : 0.f;
 }
 
 float LowerBounds::Get(const GraphId& node) {

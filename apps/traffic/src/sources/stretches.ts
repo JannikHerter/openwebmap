@@ -1,9 +1,10 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import type { Datex3Record } from "../datex3.ts";
+import { addSpeed } from "../edge-speeds.ts";
 import type { Matcher } from "../matcher.ts";
 import type { Stretch } from "../stretch.ts";
 import type { TpegStretch } from "../tpeg.ts";
-import { closedRoadsOf, type MatchResult } from "../valhalla.ts";
+import { closedRoadsOf, type MatchResult, mostlyRamps } from "../valhalla.ts";
 import { PENALTY_SPEED_KPH } from "./ndw-closures.ts";
 import {
   type EdgeSpeed,
@@ -124,9 +125,6 @@ export function mostlyMotorway(matches: readonly MatchResult[]): boolean {
   return motorway > total / 2;
 }
 
-const slower = (a: EdgeSpeed, b: EdgeSpeed) =>
-  !!a.closed || (!b.closed && a.speedKph <= b.speedKph);
-
 export async function applyStretches(
   items: readonly StretchItem[],
   ctx: Omit<SourceContext, "matcher"> & { matcher: Pick<Matcher, "place"> },
@@ -137,11 +135,7 @@ export async function applyStretches(
   let errors = 0;
 
   const add = (match: MatchResult, speedOf: (kph: number) => EdgeSpeed) => {
-    for (const edge of match.edges) {
-      const speed = speedOf(edge.speedKph);
-      const known = snapshot.edgeSpeeds.get(edge.id);
-      if (!known || !slower(known, speed)) snapshot.edgeSpeeds.set(edge.id, speed);
-    }
+    for (const edge of match.edges) addSpeed(snapshot.edgeSpeeds, edge.id, speedOf(edge.speedKph));
   };
 
   snapshot.events = await mapConcurrent(items, 4, async (item) => {
@@ -169,8 +163,10 @@ export async function applyStretches(
       if (item.closure === "soft") event.penalized = true;
       if (first && item.closure !== "soft") event.routable = true;
       // (one direction without the other would tell the apps that the other is open)
-      if (first && matches.length === directions.length)
+      if (first && matches.length === directions.length) {
         event.closedRoads = matches.flatMap((m) => closedRoadsOf(m, m.edges));
+        if (mostlyRamps(matches.flatMap((m) => m.edges))) event.rampOnly = true;
+      }
     }
     const closes = item.closure && !spared;
     if (!closes && item.jamKph === undefined) return event;

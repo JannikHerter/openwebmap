@@ -39,6 +39,19 @@ class PlaceKindsTest {
     }
 
     @Test
+    fun `finds parks for Dutch 'parken' and parking for German 'parken'`() {
+        val words = kindWords("nl")
+        val park = words.phrases.getValue("park")
+        assertEquals(QueryIntent(listOf(park), location = "Utrecht"), parseQuery("parken in Utrecht", words).intent)
+        assertEquals(QueryIntent(listOf(park), nearMe = true), parseQuery("parken bij mij in de buurt", words).intent)
+        assertEquals(ParsedQuery(null, "De Parken"), parseQuery("De Parken", words))
+        assertEquals("PARKING", asks("parkeren", "nl"))
+        assertEquals("PARKING", asks("parken", "de"))
+        assertEquals("PARKING", asks("wo parken", "de"))
+        assertEquals("PARKING", asks("parken", "en"))
+    }
+
+    @Test
     fun `keeps the categories' own words as they are`() {
         assertEquals("PHARMACY", asks("Drogerie", "de"))
         assertEquals("CAFE", asks("ijssalon", "nl"))

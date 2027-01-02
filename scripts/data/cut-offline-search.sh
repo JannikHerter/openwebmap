@@ -10,6 +10,7 @@
 # there already are checked and kept: a run that was stopped goes on where it was.
 #
 # Env: REGION_COUNTRIES ("be lu": the regions of these countries, default: all served ones),
+#      REGION_ISLANDS (the index's islands, from its generation.json, default: today's),
 #      GEOCODER_IMAGE (default: built from this checkout), CUT_JOBS (3: one region takes a core and
 #      up to 1.3 GB).
 set -euo pipefail
@@ -21,15 +22,12 @@ mkdir -p "$2"
 out="$(realpath "$2")"
 shift 2
 
-# (as build-offline.sh: the regions of the countries we serve)
+# (as build-offline.sh: the regions of the countries we serve, as far as their map goes)
 regions="$(
   # shellcheck source=regions.sh
   source "$scripts/regions.sh"
-  awk -F'\t' -v served=" ${COUNTRY_CODES[*]} " -v asked=" $* " '
-    /^#/ || !NF { next }
-    asked !~ /^ *$/ && !index(asked, " " $1 " ") { next }
-    { n = split($4, codes, ","); for (i = 1; i <= n; i++) if (index(served, " " codes[i] " ")) {
-        print $1 "\t" $3; next } }' "$scripts/offline-regions.tsv"
+  offline_regions "$scripts/offline-regions.tsv" |
+    awk -F'\t' -v asked=" $* " 'asked ~ /^ *$/ || index(asked, " " $1 " ") { print $1 "\t" $3 }'
 )"
 [[ -n $regions ]] || { echo "no offline region for ${*:-these countries}" >&2; exit 1; }
 for id in "$@"; do

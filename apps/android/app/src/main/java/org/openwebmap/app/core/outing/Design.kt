@@ -44,7 +44,7 @@ data class TourEnd(val place: Place, val hikeS: Double)
 data class TourSuggestion(
     val start: TourEnd,
     val end: TourEnd,
-    /** The hike, start → goal → end: DIN 33466 with heights where the route has them (s). */
+    /** The hike, start → goal → end: as timed for the Outing (s). */
     val hikeS: Double,
     /** Door to door, waits included (s). */
     val totalS: Double,
@@ -126,15 +126,6 @@ fun spread(list: List<TourStartDto>, carPark: Boolean, unnamed: String): List<To
     return out
 }
 
-/** A request that may fail without failing the design (a cancelled one still cancels it). */
-private suspend fun <T> orNull(block: suspend () -> T): T? = try {
-    block()
-} catch (e: kotlinx.coroutines.CancellationException) {
-    throw e
-} catch (_: Exception) {
-    null
-}
-
 /** The requests that decide failed: the caller says so, not "none found". */
 class DesignFailed : Exception("no plan")
 
@@ -150,19 +141,19 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
     val time = input.timeMs ?: hikingDay(now, homeZone)
     val arriveBy = input.arriveBy && input.timeMs != null
     val hikeOptions = input.options.copy(walkType = WalkType.HIKE, wheelchair = false)
-    // DIN 33466 for the hike start → goal → end, else the flat estimate
-    suspend fun din(a: TourEnd, b: TourEnd): Double =
-        orNull { deps.hike(listOf(a.place.lngLat, input.goal.lngLat, b.place.lngLat), hikeOptions) }
-            ?.let { tourDuration(it).first } ?: (a.hikeS + b.hikeS)
+    // Time the hike as in the Outing, falling back to the flat estimate if routing fails.
+    suspend fun hikeDuration(a: TourEnd, b: TourEnd): Double =
+        optionalRequest { deps.hike(listOf(a.place.lngLat, input.goal.lngLat, b.place.lngLat), hikeOptions) }
+            ?.let { tourDuration(it, hikeOptions).first } ?: (a.hikeS + b.hikeS)
 
     if (input.approach == ApproachMode.CAR) {
         val parks = spread(found.carParks, true, unnamed)
-        val drives = parks.map { p -> async { orNull { deps.drive(input.home, p.place.lngLat) } } }.awaitAll()
+        val drives = parks.map { p -> async { optionalRequest { deps.drive(input.home, p.place.lngLat) } } }.awaitAll()
         if (parks.isNotEmpty() && drives.all { it == null }) throw DesignFailed()
-        // every car park (four at most) with the hike's DIN time: the order is exact
+        // every car park (four at most) with the hike's duration: the order is exact
         val suggestions = parks.zip(drives).mapNotNull { (p, d) -> d?.let { p to it } }.map { (p, d) ->
             async {
-                val hikeS = din(p, p)
+                val hikeS = hikeDuration(p, p)
                 // arriving by a time: at the car park then, and up the hill from there
                 val leave = if (arriveBy) time - (d.timeS * 1000).toLong() else time
                 TourSuggestion(p, p, hikeS, 2 * d.timeS + hikeS, leave)
@@ -173,10 +164,10 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
 
     // no sharing, P+R or bike on a hike's public transport; a wheelchair doesn't hike up
     fun query(from: LngLat, to: LngLat, at: Long, by: Boolean) =
-        TransitQuery(from, to, at, by, regionalOnly = input.regionalOnly)
+        TransitQuery(from, to, at, by, regionalOnly = input.regionalOnly, filters = input.options.transitFilters)
     // null: failed; an empty answer: no itinerary
     suspend fun ask(q: TransitQuery): Result<TransitItinerary?> =
-        orNull { Result.success(bestItinerary(deps.plan(q).itineraries, q.arriveBy)) } ?: Result.failure(DesignFailed())
+        optionalRequest { Result.success(bestItinerary(deps.plan(q).itineraries, q.arriveBy)) } ?: Result.failure(DesignFailed())
     val ms = { s: Double -> (s * 1000).toLong() }
 
     val stops = spread(found.stops, false, unnamed)
@@ -201,12 +192,12 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
         pairs += Candidate(i, j, (home - up.start) / 1000.0)
     }
     val failed = java.util.concurrent.atomic.AtomicInteger()
-    // the best pair, with the hike's DIN time and the way back it then catches, or null
+    // the best pair, with the hike's duration and the way back it then catches, or null
     suspend fun check(c: Candidate): TourSuggestion? {
         val start = stops[c.i]
         val end = stops[c.j]
         val up = there[c.i].getOrNull()!!
-        val hikeS = din(start, end)
+        val hikeS = hikeDuration(start, end)
         // the hike (with heights) misses that way back: the next one then
         var down = back[c.j]!!
         val atEnd = up.end + ms(hikeS)

@@ -93,6 +93,7 @@ private sealed interface Meaning {
     /** A preposition before a place ("in", "bei", "près de"); `near`: alone it means near me. */
     data class Loc(val near: Boolean) : Meaning
     data class Remark(val id: Note) : Meaning
+    data object Join : Meaning
     data object Stop : Meaning
 }
 
@@ -156,7 +157,8 @@ private val STEMS: List<Pair<String, Meaning>> =
 /** `norm`: normalized, without punctuation around it; `raw`: as typed, in lower case. */
 private class Token(val norm: String, val raw: String, val start: Int, val end: Int)
 
-private class Item(val from: Int, val to: Int, val meaning: Meaning?)
+/** [localKind]: a whole category word, excluding completions and words only in other languages' tables. */
+private class Item(val from: Int, val to: Int, var meaning: Meaning?, val localKind: Boolean = false)
 
 private val WORD = Regex("[^\\s,;!?()–-]+")
 private val EDGES = Regex("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$")
@@ -171,8 +173,13 @@ private fun tokenize(query: String): List<Token> =
     }.toList()
 
 /** Our own words first, then the table's. */
-private fun meaningOf(phrase: String, kinds: KindWords?): Meaning? =
-    PHRASES[phrase] ?: kinds?.phrases?.get(phrase)?.let { Meaning.Cat(it, table = true) }
+private fun meaningOf(phrase: String, kinds: KindWords?): Meaning? {
+    val own = PHRASES[phrase]
+    // Let the table distinguish Dutch parks from German parking. Keep the
+    // category rules for "wo parken" and the table's name rules for "De Parken".
+    if (own != null && (phrase != "parken" || kinds?.phrases?.get(phrase) == Category.PARKING)) return own
+    return kinds?.phrases?.get(phrase)?.let { Meaning.Cat(it, table = true) }
+}
 
 /** Longest known phrase at each position, left to right; unknown words get no meaning. */
 private fun scan(tokens: List<Token>, kinds: KindWords?): List<Item> {
@@ -187,7 +194,8 @@ private fun scan(tokens: List<Token>, kinds: KindWords?): List<Item> {
             // ("café with a view"): the same once normalized
             val meaning = if (key == "a" && tokens[i].raw != "à") Meaning.Stop else meaningOf(key, kinds)
             if (meaning != null) {
-                items += Item(i, i + len, meaning)
+                val localKind = meaning is Meaning.Cat && (!meaning.table || kinds != null && key in kinds.own)
+                items += Item(i, i + len, meaning, localKind)
                 i += len
                 continue@outer
             }
@@ -256,6 +264,7 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
     var nearMe = false
     var nearest = false
     var location: String? = null
+    var outsideLocation = items
     var unknown = false
     var fromTable = false
     val naming = mutableListOf<String>()
@@ -296,6 +305,13 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
     }
 
     for ((k, it) in items.withIndex()) {
+        // "of" is also English, "en" French. Only join two whole category words before
+        // the location. In "Museum of Chocolate", "Chocolate" would complete to "chocolaterie".
+        if (kinds?.language == "nl" && it.to == it.from + 1) {
+            val word = tokens[it.from].norm
+            if ((word == "en" || word == "of") && items.getOrNull(k - 1)?.localKind == true && items.getOrNull(k + 1)?.localKind == true)
+                it.meaning = Meaning.Join
+        }
         val m = it.meaning
         if (m == null) {
             unknown = true
@@ -328,14 +344,19 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
         while (!named(last)) last--
         while (isThing(after.getOrNull(last + 1)?.meaning)) last++
         location = text(after[first].from, after[last].to)
-        for (a in after.subList(last + 1, after.size)) apply(a)
+        val rest = after.subList(last + 1, after.size)
+        for (a in rest) apply(a)
+        // When checking for a name, "Park" in "cinema or theatre near Hyde Park" isn't a third kind.
+        if (fromTable && (first..last).any { after[it].meaning is Meaning.Cat }) {
+            outsideLocation = items.subList(0, k + 1) + rest
+        }
         break
     }
 
     implied()?.let { if (categories.isEmpty()) categories += it }
     // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
     if (cuisine != null && categories == listOf(Category.BAR)) categories[0] = Category.RESTAURANT
-    if (fromTable && isName(items, tokens, categories, cuisine)) unknown = true
+    if (fromTable && isName(outsideLocation, tokens, categories, cuisine)) unknown = true
 
     if (!unknown && categories.isNotEmpty()) {
         val intent = QueryIntent(categories, cuisine, filters, nearMe, nearest, location, notes)
@@ -363,7 +384,9 @@ private fun isName(items: List<Item>, tokens: List<Token>, categories: List<List
     if (categories.size == 1) return false
     val at = items.indices.filter { items[it].meaning is Meaning.Cat }
     return at.zipWithNext().any { (from, to) ->
-        items.subList(from + 1, to).none { it.to == it.from + 1 && tokens[it.from].norm in JOINING }
+        items.subList(from + 1, to).none {
+            it.meaning is Meaning.Join || it.to == it.from + 1 && tokens[it.from].norm in JOINING
+        }
     }
 }
 

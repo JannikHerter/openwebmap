@@ -1,10 +1,14 @@
 /** The start page's search box: finds places by name until the app's own is there (handover.ts). */
+import type { PhotonFeature } from "../search/photon.ts";
+import { railStationName } from "../search/railStation.ts";
+import { stationsForListings } from "../search/stationListings.ts";
 import type { Texts } from "./first.ts";
 
 export interface FirstSearch {
   state(): {
     text: string;
     focused: boolean;
+    entered: boolean;
     selection: [number, number];
     /** The button that was pressed: 0 settings, 1 saved places, 2 directions, as in the app's box. */
     pressed?: number;
@@ -15,11 +19,6 @@ export interface FirstSearch {
    */
   whenQuiet(run: () => void): void;
   remove(): void;
-}
-
-interface Found {
-  geometry: { coordinates: [number, number] };
-  properties: Record<string, string | number | undefined> & { extent?: number[] };
 }
 
 const DEBOUNCE_MS = 120;
@@ -61,7 +60,15 @@ export function startSearch(
     const q = input.value.trim();
     const id = ++sent;
     asked = q;
-    let found: Found[] = [];
+    // The single lookup can match only "railway station" in a different country.
+    // Leave the city lookup and any Enter to the app.
+    if (railStationName(q)) {
+      shown = id;
+      listed = "";
+      show([]);
+      return;
+    }
+    let found: PhotonFeature[] = [];
     if (q.length > 1) {
       const { center, zoom } = view();
       const params = new URLSearchParams({
@@ -88,7 +95,13 @@ export function startSearch(
     if (id < shown) return;
     shown = id;
     listed = q;
-    show(found.map(row));
+    const places = found.map((f) => ({
+      feature: f,
+      category: `${f.properties.osm_key}=${f.properties.osm_value}`,
+      tags: f.properties.extra,
+      lngLat: f.geometry.coordinates,
+    }));
+    show(stationsForListings(places).map((p) => row(p.feature)));
     if (entered && q === input.value.trim()) {
       entered = false; // also with nothing to choose
       choose();
@@ -107,7 +120,7 @@ export function startSearch(
     show([]);
   };
   const choose = () => (list.firstElementChild as HTMLElement | null)?.click();
-  const row = ({ properties: p, geometry }: Found) => {
+  const row = ({ properties: p, geometry }: PhotonFeature) => {
     const street = [p.street, p.housenumber].filter(Boolean).join(" ");
     const name = String(p.name ?? street);
     const town = [p.postcode, p.city].filter(Boolean).join(" ");
@@ -168,11 +181,14 @@ export function startSearch(
     state: () => ({
       text: chosen ? "" : input.value,
       focused: document.activeElement === input,
+      entered,
       selection: [input.selectionStart ?? 0, input.selectionEnd ?? 0],
       ...(pressed === undefined ? {} : { pressed }),
     }),
     whenQuiet(run) {
-      const busy = entered || list.firstChild || performance.now() < typed + QUIET_MS;
+      const busy = entered
+        ? !railStationName(asked)
+        : list.firstChild || performance.now() < typed + QUIET_MS;
       if (busy && document.activeElement === input) setTimeout(() => this.whenQuiet(run), 100);
       else run();
     },

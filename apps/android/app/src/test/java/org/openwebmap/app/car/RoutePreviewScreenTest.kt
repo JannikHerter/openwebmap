@@ -147,6 +147,21 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
+    fun `a slower alternative gets its own traffic comparison once when chosen`() {
+        http.routeAnswer = ok(fixtureJson("route/koeln-duesseldorf-alternatives.json").toString())
+        val screen = preview()
+        fun traces() = http.requests.count { it == "POST /api/route/trace_route" }
+        fun select(index: Int) = screen.template().itemList!!.onSelectedDelegate!!.sendSelected(index, object : OnDoneCallback {})
+        assertEquals(0, traces())
+        select(1)
+        idle(30) // one trace, 400 s without traffic against 2698 s live
+        assertEquals("38 min slower due to traffic", screen.template().itemList!!.rows[1].texts.last().toString())
+        select(0)
+        select(1)
+        assertEquals(1, traces())
+    }
+
+    @Test
     fun `choosing a route highlights it, and Start drives it as the phone would`() {
         val screen = preview()
         screen.template().itemList!!.onSelectedDelegate!!.sendSelected(1, object : OnDoneCallback {})

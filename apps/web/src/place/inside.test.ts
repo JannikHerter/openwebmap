@@ -25,6 +25,7 @@ describe("levelsOfPlace", () => {
   it("splits lists and drops what isn't a number", () => {
     expect(levelsOfPlace(place("a", "0;1"))).toEqual(["0", "1"]);
     expect(levelsOfPlace(place("a", " -1 "))).toEqual(["-1"]);
+    expect(levelsOfPlace(place("a", "UG;-1-1"))).toEqual(["-1", "0", "1"]);
     expect(levelsOfPlace(place("a", "UG"))).toEqual([]);
     expect(levelsOfPlace(place("a"))).toEqual([]);
   });
@@ -54,7 +55,7 @@ describe("groupByFloor", () => {
       place("café", "1"),
       place("shop", "0"),
       place("kiosk"),
-      place("bakery", "-1;0"),
+      place("bakery", "-1-1"),
       place("books", "0"),
       place("x", "2.5"),
     ]);

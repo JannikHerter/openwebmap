@@ -70,9 +70,37 @@ class RouteLabelsTest {
             phone += "${file.name} ${path.substringAfterLast('/')}$retry"
             engine.answer(file, path, body)
         },
-        offlineFirst = { offline }, nowMs = { now }, serverOf = { http.serverUrl }, avoid = { closures },
+        offlineFirst = { offline }, nowMs = { now }, serverOf = { http.serverUrl }, avoid = { listOf(closures) },
     )
     private val router = Router(routing, { "en" }) { "" }
+
+    @Test
+    fun `a bike preview checks the graph that routed, never the network or an overlapping download`() = runTest {
+        installed = listOf(city, state)
+        offline = true
+        val checked = mutableListOf<String>()
+        engine = RouteEngine { file, path, body ->
+            when {
+                path == route && file.name == city.files -> HttpResponse(400, fixture("route/error-442.json"))
+                path == route -> ok(fixture("route/koeln-bike.json"))
+                "edge.sac_scale" in body -> {
+                    checked += file.name
+                    ok("""{"edges":[{"length":1.0,"sac_scale":1},{"length":0.012,"sac_scale":5}]}""")
+                }
+                else -> names
+            }
+        }
+        val ride = router.routes(points, TravelMode.BIKE, RouteOptions()).first()
+        assertEquals(5, router.roadBreakdown(ride)?.hardestSac)
+        val numbers = listOf(ride.shape.first(), ride.shape[ride.shape.size / 2], ride.shape.last())
+        val numbered = router.junctionRoute(numbers, TravelMode.BIKE, RouteOptions())
+        assertEquals(5, router.roadBreakdown(numbered)?.hardestSac)
+        installed = listOf(city)
+        assertNull(router.roadBreakdown(ride))
+        assertNull(router.roadBreakdown(numbered))
+        assertEquals(listOf(state.files, state.files), checked)
+        assertTrue(http.requests.isEmpty())
+    }
 
     @Test
     fun `one deadline for the car preview and no new wait for limits after the fallback times out`() = runTest {
@@ -186,6 +214,7 @@ class RouteLabelsTest {
             }
         }
         val found = router.routes(points, TravelMode.CAR, RouteOptions()).single()
+        assertTrue(found.passesClosure)
         assertEquals(listOf("B55a", "L100"), found.via)
         assertEquals(listOf("koeln.1 route", "koeln.1 route", "koeln.1 trace_attributes"), phone)
         assertTrue(http.to(trace).isEmpty())
@@ -214,7 +243,7 @@ class RouteLabelsTest {
         http.on("/api/traffic/v1/events/along") {
             ok(
                 """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$closed]},
-                "properties":{"id":"w1","source":"autobahn","kind":"closure","title":"","active":false,"blocking":true,"routable":true}}]}""",
+                "properties":{"id":"w1","source":"autobahn","kind":"closure","title":"","active":false,"startsAt":"2026-06-09T10:00:00Z","blocking":true,"routable":true}}]}""",
             )
         }
         val planning = Router(routing, { "en" }, TrafficApi(http)) { "" }

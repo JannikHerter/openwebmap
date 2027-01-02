@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import playgroundAccess from "../../apps/geocoder/testdata/playground-access.json" with {
+  type: "json",
+};
 import { extraPoi } from "./extra-pois.ts";
 
 const node = (tags: Record<string, unknown>, coordinates = [6.9556712, 50.9565549]) => ({
@@ -55,7 +58,7 @@ describe("extraPoi", () => {
     expect(extraPoi(node({ railway: "rail", office: "company", name: "Bahn" }))).toBeDefined();
   });
 
-  it("adds toilets and playgrounds mapped as an area without a name", () => {
+  describe("playgrounds and toilets", () => {
     const ring = [
       [7, 50],
       [7.001, 50],
@@ -67,21 +70,36 @@ describe("extraPoi", () => {
       geometry: { type: "Polygon", coordinates: [ring] },
       properties: { "@type": "way", "@id": 7, ...tags },
     });
-    expect(extraPoi(area({ leisure: "playground" }))).toEqual({
-      type: "Feature",
-      id: 72,
-      geometry: { type: "Point", coordinates: [7.0005, 50.0005] },
-      properties: { kind: "playground" },
+    it("keeps playground names and places an icon at the centre of the area", () => {
+      const tags = { leisure: "playground", name: "Rheinpark", "name:en": "Rhine Park" };
+      expect(extraPoi(area(tags))).toEqual({
+        type: "Feature",
+        id: 72,
+        geometry: { type: "Point", coordinates: [7.0005, 50.0005] },
+        properties: { kind: "playground", name: "Rheinpark", "name:en": "Rhine Park" },
+      });
     });
-    expect(extraPoi(area({ amenity: "toilets", building: "yes" }))?.properties.kind).toBe(
-      "toilets",
-    );
-    // the basemap draws the named ones and the points
-    expect(extraPoi(area({ leisure: "playground", name: "Rheinpark" }))).toBeUndefined();
-    expect(extraPoi(node({ leisure: "playground" }))).toBeUndefined();
-    // not for the public, and other areas stay out without a name
-    expect(extraPoi(area({ leisure: "playground", access: "private" }))).toBeUndefined();
-    expect(extraPoi(area({ amenity: "place_of_worship" }))).toBeUndefined();
+
+    it("uses Nearby's playground access rules for points and areas, named or unnamed", () => {
+      for (const [allowed, access] of playgroundAccess as [boolean, Record<string, string>][]) {
+        for (const names of [{}, { name: "Park" }]) {
+          const tags = { leisure: "playground", ...names, ...access };
+          for (const object of [node(tags), area(tags)]) {
+            expect(extraPoi(object)?.properties, JSON.stringify(object.properties)).toEqual(
+              allowed ? { kind: "playground", ...names } : undefined,
+            );
+          }
+        }
+      }
+    });
+
+    it("still adds only unnamed toilet areas", () => {
+      expect(extraPoi(area({ amenity: "toilets" }))?.properties.kind).toBe("toilets");
+      expect(extraPoi(area({ amenity: "toilets", name: "WC" }))).toBeUndefined();
+      expect(extraPoi(node({ amenity: "toilets" }))).toBeUndefined();
+      expect(extraPoi(area({ amenity: "toilets", access: "private" }))).toBeUndefined();
+      expect(extraPoi(area({ amenity: "place_of_worship" }))).toBeUndefined();
+    });
   });
 
   it("adds a place of worship without a name when another source has it", () => {

@@ -10,16 +10,19 @@ import { Icon } from "../ui/Icon.tsx";
 import { mapPadding, useSheetHeight } from "../ui/layout.ts";
 import { maneuverIcon } from "./maneuvers.ts";
 import type { Route } from "./valhalla.ts";
+import "./turnPreview.css";
 
 /** Reuse the route already on the map. The list stays mounted at its scroll position. */
 export function TurnPreview({
   map,
   shape,
   maneuvers,
+  endNote,
   initial,
   onClose,
 }: Pick<Route, "shape" | "maneuvers"> & {
   map: MapLibreMap;
+  endNote?: string;
   initial: number;
   onClose: () => void;
 }) {
@@ -82,7 +85,8 @@ export function TurnPreview({
   );
 
   if (!step || !at) return null;
-  const instruction = withOneLanguage(step.instruction, step.streetNames, speechLanguage);
+  const note = index === maneuvers.length - 1 ? endNote : undefined;
+  const instruction = note ?? withOneLanguage(step.instruction, step.streetNames, speechLanguage);
   return (
     <section className="turn-preview">
       <header className="panel-header">
@@ -120,7 +124,7 @@ export function TurnPreview({
         <div>
           <div aria-live="polite">
             <strong>
-              <bdi lang={speechLanguage}>{instruction}</bdi>
+              <bdi lang={note ? undefined : speechLanguage}>{instruction}</bdi>
             </strong>
             {step.lengthM > 0 && (
               <div className="muted">

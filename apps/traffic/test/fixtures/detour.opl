@@ -1,0 +1,10 @@
+n1 x7.01 y50.01
+n2 x7.02 y50.01
+n3 x7.03 y50.01
+n4 x7.04 y50.01
+n5 x7.02 y50.015
+n6 x7.03 y50.015
+w1 Thighway=residential,name=West Nn1,n2
+w2 Thighway=residential,name=Bridge Nn2,n3
+w3 Thighway=residential,name=East Nn3,n4
+w4 Thighway=residential,name=Bypass Nn2,n5,n6,n3

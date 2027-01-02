@@ -128,11 +128,11 @@ internal fun formatDay(day: String, locale: Locale): String =
  * nothing when neither is known.
  */
 @Composable
-fun FuelInfo(vm: AppViewModel, station: FuelStation?, source: FuelSource?, max: FuelMaxPrices?, nowMs: Long, locale: Locale) {
+fun FuelInfo(vm: AppViewModel, station: FuelStation?, source: FuelSource?, max: FuelMaxPrices?, nowMs: Long, locale: Locale, stale: Boolean) {
     var reporting by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("fuelInfo")) {
         if (station != null && station.prices.isNotEmpty()) {
-            Header(stringResource(R.string.fuelPrices))
+            Header(stringResource(if (stale) R.string.lastKnownPrices else R.string.fuelPrices))
             if (station.source == "example") Note(stringResource(R.string.fuelExample), MaterialTheme.colorScheme.error)
             PriceRows(station.prices, locale, station, source)
             // the station's master data, as § 7 MTSKraftV asks: prices go with their station
@@ -291,12 +291,12 @@ private fun FuelReportDialog(vm: AppViewModel, station: FuelStation, onClose: ()
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReportDialogLayout(
+internal fun ReportDialogLayout(
     title: String,
     onDismissRequest: () -> Unit,
     modifier: Modifier,
     buttons: @Composable FlowRowScope.() -> Unit,
-    body: @Composable ColumnScope.() -> Unit,
+    body: @Composable ColumnScope.(short: Boolean) -> Unit,
 ) {
     BasicAlertDialog(
         onDismissRequest = onDismissRequest,
@@ -337,7 +337,7 @@ private fun ReportDialogLayout(
                         CompositionLocalProvider(
                             LocalContentColor provides AlertDialogDefaults.textContentColor,
                             LocalTextStyle provides MaterialTheme.typography.bodyMedium,
-                        ) { body() }
+                        ) { body(short) }
                         if (short) actions()
                     }
                     if (!short) actions()

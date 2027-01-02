@@ -1,6 +1,6 @@
 import { setFlagsFromString } from "node:v8";
 import * as testing from "@testing-library/react";
-import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, configure, getConfig, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { StrictMode } from "react";
 import { expect, onTestFinished, vi } from "vitest";
@@ -20,11 +20,13 @@ export type { FakeFeature } from "./fakeMap.ts";
  * A test file starts with `// @vitest-environment page` and is named `*.app.test.ts`.
  */
 
+const { asyncWrapper } = getConfig();
 /**
  * A slow machine must not fail a wait: every test waits for the thing itself. While writing
  * tests, `OWM_TEST_WAIT=1000` makes a wait for something that never comes fail sooner.
  */
 configure({
+  asyncWrapper: (wait) => asyncWrapper(() => untilOver(wait())),
   asyncUtilTimeout: Number(process.env.OWM_TEST_WAIT ?? 15_000),
   // the whole page as text would bury the message
   getElementError: (message) => new Error(message?.split("\n\nIgnored nodes:")[0] ?? ""),
@@ -57,11 +59,44 @@ function stillOpen() {
   if (document !== page) throw new Error("the tests of this page are over");
 }
 
+/**
+ * Rejects when the test ends. One that timed out goes on: it must stop where it waits, before the
+ * next test. An `act()` left hanging, or one that overlaps with the next test's, and React
+ * renders nothing more in this file.
+ */
+let over: Promise<never> | undefined;
+let stop = () => {};
+const untilOver = <T,>(work: Promise<T>) => (over ? Promise.race([work, over]) : work);
+
 /** React's, for the page of this test. */
-export const act = ((...args: Parameters<typeof testing.act>) => {
+export const act = ((callback: () => unknown) => {
   stillOpen();
-  return testing.act(...args);
+  let waits = false;
+  const scope = testing.act(() => {
+    const done = callback();
+    waits = done instanceof Promise;
+    return waits ? untilOver(done as Promise<unknown>) : done;
+  });
+  if (waits) {
+    const then = scope.then.bind(scope);
+    // biome-ignore lint/suspicious/noThenProperty: it has one, this notes the call
+    scope.then = (...args) => {
+      notAwaited.delete(scope);
+      return then(...args);
+    };
+    notAwaited.add(scope);
+  }
+  return scope;
 }) as typeof testing.act;
+/** React ends an `act()` only when somebody awaits it. */
+const notAwaited = new Set<PromiseLike<unknown>>();
+
+// The real ones: a spy that calls the method it finds may find itself, and never ends.
+const { error } = console;
+const { querySelector } = Element.prototype;
+const { setImmediate } = globalThis; // (not a test's fake clock)
+/** What was scheduled has run. */
+const turn = () => new Promise((done) => setImmediate(done));
 
 /** An answer to a request: a Response, or a value sent as JSON. */
 type Answer = Response | object;
@@ -77,6 +112,11 @@ const NOTHING: Routes = {
   "/api/search/*": { type: "FeatureCollection", features: [] },
   // a server with older tiles: the region the app was built with
   "/tiles/region.json": () => new Response(null, { status: 204 }),
+  // Traffic is on by default: down, it would put its own notice with a "Try again" on the page,
+  // 300 ms after the map, so before or after a test's click.
+  "/api/traffic/v1/flow/shapes": { epoch: "", precision: 5, sources: [], features: [] },
+  "/api/traffic/v1/flow/speeds": { epoch: "", speeds: [], measuredAt: {} },
+  "/api/traffic/v1/events": { type: "FeatureCollection", features: [] },
 };
 
 export interface AppOptions {
@@ -85,19 +125,37 @@ export interface AppOptions {
   routes?: Routes;
   /** The phone's layout (what the app decides from the width, not CSS). */
   mobile?: boolean;
-  /** Where the device is; "denied" refuses, `null` never answers. Default: Berlin. */
-  position?: [number, number] | "denied" | null;
+  /** Where the device is, a browser error, or `null` for no answer. Default: Berlin. */
+  position?: [number, number] | "denied" | "unavailable" | "timeout" | null;
   /** Starts a clock at this time, which `tick()` moves: for delays and dates. */
   now?: number | string;
   /** The device's time zone ("Europe/Berlin"). Default: the machine's. */
   timeZone?: string;
   /** Opens the app again in the same test: with what it stored. */
   keepStorage?: boolean;
+  /** sessionStorage of a tab that is reloaded. */
+  tab?: Record<string, string>;
 }
 
 export type App = Awaited<ReturnType<typeof openApp>>;
 
 let closeApp: (() => void) | undefined;
+
+/** Ends what the test still does, and closes its app. */
+async function endTest() {
+  stop();
+  await Promise.resolve(); // now they have all ended, and React wants the last one first
+  const ignore = () => {};
+  for (const scope of [...notAwaited].reverse()) scope.then(ignore, ignore);
+  await turn();
+  try {
+    closeApp?.();
+  } finally {
+    // what React has scheduled still runs, and after a file's last test the window is gone
+    await turn();
+    over = undefined;
+  }
+}
 
 /** Opens the app at a URL (`/?place=…#map=…`) as a fresh page. */
 export async function openApp(url = "/", options: AppOptions = {}) {
@@ -113,10 +171,31 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   vi.doMock("maplibre-gl", () => fakeMapLibre);
   FakeMap.made = [];
   closeApp?.();
+  if (!over) {
+    over = new Promise((_, reject) => {
+      stop = () => reject(new Error("the test is over"));
+    });
+    over.catch(() => {}); // most tests wait for nothing when they end
+  }
+  const logged: string[] = [];
+  onTestFinished(() => expect(logged, "errors in the console").toEqual([]));
+  // before anything is replaced or awaited: a test may end while its app still loads
+  closeApp = () => {
+    closeApp = undefined;
+    try {
+      cleanup();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  };
+  onTestFinished(endTest);
   if (!keepStorage) {
     localStorage.clear();
     sessionStorage.clear();
   }
+  for (const [key, value] of Object.entries(options.tab ?? {})) sessionStorage.setItem(key, value);
   for (const [key, value] of Object.entries(stored))
     localStorage.setItem(`owm:${key}`, JSON.stringify(value));
   const { happyDOM } = window as unknown as {
@@ -128,7 +207,10 @@ export async function openApp(url = "/", options: AppOptions = {}) {
 
   const requests: Request[] = [];
   const table = [...Object.entries(routes), ...Object.entries(NOTHING)];
+  const { fetch: download } = globalThis;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    // the shared Rust code (engine-plugin.ts)
+    if (String(input).startsWith("data:")) return download(input);
     const request = new Request(
       new URL(String(input instanceof Request ? input.url : input), location.href),
       init,
@@ -151,14 +233,14 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   });
   // Errors that React or the app only log (a handler or a view that throws) fail the test at its
   // end. But an answer may arrive between two steps of a test, as in a browser: no news.
-  const { error } = console;
-  const logged: string[] = [];
   vi.spyOn(console, "error").mockImplementation((...args) => {
     if (/not wrapped in act|act\(\.\.\.\)/.test(String(args[0]))) return;
     error(...args);
     logged.push(args.map(String).join(" "));
   });
-  onTestFinished(() => expect(logged, "errors in the console").toEqual([]));
+  // the navigation tests run with the old rules and with the shared ones (ci.yml)
+  const sharedRules = !!process.env.OWM_SHARED_RULES || stored.sharedNavigationRules === true;
+  if (sharedRules) localStorage.setItem("owm:sharedNavigationRules", "true");
   const device = stubDevice(position);
   const speech = stubSpeech();
   if (now !== undefined) {
@@ -172,7 +254,6 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   // … and nothing covers the map
   document.elementFromPoint = () => document.querySelector(".maplibregl-canvas");
   // the one selector of the app that happy-dom doesn't know
-  const { querySelector } = Element.prototype;
   vi.spyOn(Element.prototype, "querySelector").mockImplementation(function (
     this: Element,
     selector: string,
@@ -191,40 +272,34 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     { languageReady },
     { loadAllViews },
     { loadGl },
-  ] = await Promise.all([
-    import("../App.tsx"),
-    import("../state.tsx"),
-    import("../lib/DistanceSettings.tsx"),
-    import("../lib/shareTarget.ts"),
-    import("../lib/url.ts"),
-    import("../lib/i18n.ts"),
-    import("../lib/lazy.ts"),
-    import("../map/gl.ts"),
-  ]);
+    { withFollowed },
+  ] = await untilOver(
+    Promise.all([
+      import("../App.tsx"),
+      import("../state.tsx"),
+      import("../lib/DistanceSettings.tsx"),
+      import("../lib/shareTarget.ts"),
+      import("../lib/url.ts"),
+      import("../lib/i18n.ts"),
+      import("../lib/lazy.ts"),
+      import("../map/gl.ts"),
+      import("../transit/followed.ts"),
+    ]),
+  );
   // Once per file it compiles the views: not in a test's waits.
-  await Promise.all([languageReady, loadAllViews(), loadGl()]);
+  await untilOver(Promise.all([languageReady, loadAllViews(), loadGl()]));
+  // (a drive that begins without them has the old ones)
+  if (sharedRules) await untilOver((await import("../engine/core.ts")).loadNav().catch(() => {}));
   // as main.tsx: a share from another app becomes the address and the trip, and a followed GPX
-  // track outlives a reload (`keepStorage`)
+  // track or trip outlives a reload (`keepStorage`)
   const share = takeShare();
   const track = restoredTrack();
-  const state = { ...stateFromUrl(location.search), ...(track && { track }) };
+  const state = withFollowed({ ...stateFromUrl(location.search), ...(track && { track }) });
   const initial = share?.navigation
     ? reducer(state, { type: "openNavigation", link: share.navigation })
     : share?.trip
       ? reducer(state, { type: "importDirections", trip: share.trip })
       : state;
-  closeApp = () => {
-    closeApp = undefined;
-    cleanup();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  };
-  onTestFinished(async () => {
-    closeApp?.();
-    // what React has scheduled still runs, and after a file's last test the window is gone
-    await new Promise((done) => setImmediate(done));
-  });
   // Awaited: the map's style and the views arrive after the first render, and only `act` waits
   // until React has run their effects too (the map's listeners). On its own React puts those
   // off on a busy machine, and a test's first click on the map went nowhere.
@@ -261,7 +336,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
 const matches = (pattern: string, path: string) =>
   pattern.endsWith("*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern;
 
-/** The device's position: `move` is a new fix, "denied" a refusal, null none at all. */
+/** The device's position: `move` sends a new fix or error to all watches. */
 function stubDevice(start: AppOptions["position"]) {
   let now = start;
   let accuracy: Partial<GeolocationCoordinates> | undefined;
@@ -273,13 +348,14 @@ function stubDevice(start: AppOptions["position"]) {
   >();
   const listen = (success: PositionCallback, failure?: PositionErrorCallback | null) => {
     return (at: AppOptions["position"], fixed?: GeolocationPosition) => {
-      if (at === "denied")
+      if (typeof at === "string")
         failure?.({
-          code: 1,
+          code: { denied: 1, unavailable: 2, timeout: 3 }[at],
           PERMISSION_DENIED: 1,
+          POSITION_UNAVAILABLE: 2,
           TIMEOUT: 3,
           message: "",
-        } as GeolocationPositionError);
+        });
       else if (at) success(fixed ?? fix(at, accuracy));
     };
   };
@@ -308,7 +384,7 @@ function stubDevice(start: AppOptions["position"]) {
       act(async () => {
         now = at;
         accuracy = coords;
-        const fixed = at && at !== "denied" ? fix(at, coords) : undefined;
+        const fixed = Array.isArray(at) ? fix(at, coords) : undefined;
         for (const tell of [...watches.values()]) tell(at, fixed);
       }),
   };

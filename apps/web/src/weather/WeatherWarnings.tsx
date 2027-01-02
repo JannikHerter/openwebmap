@@ -41,16 +41,36 @@ const SEVERITY: Record<WeatherWarning["severity"], MessageKey> = {
   extreme: "wxExtreme",
 };
 
+/**
+ * The service polls MeteoAlarm every four minutes and caches point answers for one.
+ * Another four on screen keeps the total within MeteoAlarm's ten-minute limit.
+ */
+export const WARNINGS_REFRESH_MS = 4 * 60_000;
+
 export async function fetchWarnings(
   points: LngLat[],
   signal: AbortSignal,
-): Promise<WeatherWarning[]> {
+): Promise<WarningsResponse> {
   const q = points.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(";");
   const res = await fetch(`/api/places/v1/warnings?points=${q}&sources=${WARNING_SOURCES}`, {
     signal: withTimeout(signal),
   });
-  if (!res.ok) return [];
-  return ((await res.json()) as WarningsResponse).warnings;
+  if (!res.ok) throw new Error(`warnings: HTTP ${res.status}`);
+  const answer = (await res.json()) as WarningsResponse;
+  if (!Array.isArray(answer.warnings)) throw new Error("Missing warnings");
+  return Array.isArray(answer.coverage) && answer.coverage.length === points.length
+    ? answer
+    : { warnings: answer.warnings };
+}
+
+/** Only a complete answer at every sample can confirm an empty list. */
+export function warningNote({ coverage, warnings }: WarningsResponse): string | undefined {
+  if (coverage?.includes("old")) return t("wxOutdated");
+  if (!coverage?.length || coverage.every((c) => c === "none"))
+    return t(warnings.length ? "wxIncomplete" : "wxUnavailable");
+  if (coverage.some((c) => c !== "covered")) return t("wxIncomplete");
+  if (!warnings.length) return t(coverage.length === 1 ? "wxNoneHere" : "wxNoneSampled");
+  return undefined;
 }
 
 /** These warnings with their texts, and their areas as published (the map has simplified ones). */
@@ -169,28 +189,71 @@ export function warningTime(w: WeatherWarning, timeZone?: string): string {
  * GeoSphere sends none; MeteoAlarm: always, see WarningText); otherwise only the translated type.
  */
 export function WeatherWarnings({ points }: { points: LngLat[] }) {
-  const [warnings, setWarnings] = useState<WeatherWarning[]>([]);
+  const [result, setResult] = useState<{ key: string; answer: WarningsResponse }>();
   const key = points.map((p) => p.join(",")).join(";");
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the points
   useEffect(() => {
-    setWarnings([]);
+    setResult(undefined);
     if (!points.length) return;
-    const controller = new AbortController();
-    fetchWarnings(points, controller.signal)
-      .then(setWarnings)
-      .catch(() => {});
-    return () => controller.abort();
+    let controller: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    let refreshAt = 0;
+    let answer: WarningsResponse | undefined;
+    // Wake at the next expiry or poll. Coming back to the tab checks both deadlines
+    // without starting another request after a brief switch away.
+    const update = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const now = Date.now();
+      if (now >= refreshAt) {
+        refreshAt = now + WARNINGS_REFRESH_MS;
+        controller?.abort();
+        controller = new AbortController();
+        const { signal } = controller;
+        const show = (found: WarningsResponse) => {
+          if (signal.aborted) return;
+          answer = found;
+          update();
+        };
+        fetchWarnings(points, signal)
+          .then(show)
+          // A failed refresh loses coverage but does not cancel a warning.
+          .catch(() => show({ warnings: answer?.warnings ?? [] }));
+      }
+      let next = refreshAt;
+      if (answer) {
+        const warnings = answer.warnings.filter(({ expires }) => {
+          if (!expires) return true;
+          const end = Date.parse(expires);
+          if (end <= now) return false;
+          if (end < next) next = end;
+          return true;
+        });
+        setResult({ key, answer: { ...answer, warnings } });
+      }
+      timer = setTimeout(update, next - now);
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+      controller?.abort();
+    };
   }, [key]);
   const zoneAt = useZoneAt();
-  if (!warnings.length) return null;
+  if (result?.key !== key) return null;
+  const { warnings } = result.answer;
+  const note = warningNote(result.answer);
   // a warning doesn't say where along the route it is: with several zones, the device's clock
-  const zones = new Set(points.map(zoneAt));
+  const zones = new Set(warnings.length ? points.map(zoneAt) : []);
   const timeZone = zones.size === 1 ? [...zones][0] : undefined;
   return (
     <section className="weather-warnings" aria-label={t("wxWarnings")}>
       {warnings.slice(0, 3).map((w) => (
         <WarningDetails key={w.id} warning={w} timeZone={timeZone} />
       ))}
+      {note ? <span className="muted small">{note}</span> : null}
     </section>
   );
 }

@@ -33,13 +33,6 @@ apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy w
                          Photon per category (TypeScript). The ranking itself is in
                          engine/crates/owm-search, which reads an index through a trait. Also `geocoder limits`,
                          what one client may ask of routing, search and tiles (ADR 0030), a container of its own.
-engine/                  Rust that apps and server share (ADR 0026): `owm-store` reads packs, static files of
-                         blocks, by byte range; `owm-search` is the search's ranking; `owm-graph` is the road graph in
-                         cells of a pack, which tools/graph-pack makes from Valhalla's graph; `owm-heights`
-                         makes terrain tiles from heights stored near their source's resolution, in packs that
-                         tools/height-pack makes and checks.
-                         `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
-                         changes, and the map tiles made from it.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`
                          leaves out of the basemap what no app reads, by the rules in keep.json
                          (docs/map-style.md#slim-tiles), `terrain` coarsens the terrain's height
@@ -47,8 +40,12 @@ apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives s
 apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks and
                          shared bikes/scooters/cars (GBFS) to and from the stops, and drives to
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
-                         offsets; MOTIS has no street graph (ADR 0012). Also where designed
+                         offsets; MOTIS has no street graph (ADR 0012). replay/ (Rust, research, built in Docker:
+                         see its README) sends travellers through past days to compare ways to plan. Also where designed
                          Tours start and hikes by public transport (Stages of hiking routes).
+apps/archive             Records the traffic and realtime feeds for good (ADR 0031): asks the traffic and
+                         transit services over the local network, writes data/archive. Never put
+                         anything about a person or a vehicle into it (docs/data-sources/archive.md).
 apps/signs               Lists the roads whose speed limit is probably wrong on the map: road signs in open
                          street photos (Panoramax) and Flanders' sign register against the router's
                          limits. By hand, no service; the web app's layer "Speed limits to check" asks
@@ -56,6 +53,15 @@ apps/signs               Lists the roads whose speed limit is probably wrong on 
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
+engine/                  Rust that apps and server share. `owm-core`: logic that both apps need (opening hours,
+                         alternative routes, fares; navigation is moving), behind `owm-ffi`, WebAssembly in the web app and a native
+                         library in the Android app; their builds compile it (build.sh, ADR 0025). `owm-store` reads packs,
+                         static files of blocks, by byte range; `owm-search` is the search's ranking; `owm-graph` is the
+                         road graph in cells of a pack, which tools/graph-pack makes from Valhalla's graph;
+                         `owm-heights` makes terrain tiles from heights stored near their source's resolution,
+                         in packs that tools/height-pack makes and checks (ADR 0026).
+                         `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
+                         changes, and the map tiles made from it.
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
@@ -107,6 +113,7 @@ scripts/data/build-offline.sh   # the regions the Android app downloads for offl
 node scripts/data/warning-areas.ts      # the outlines of districts and regions that weather warnings name, when a country's districts change (docs/data-sources/weather.md#outlines-from-openstreetmap)
 node scripts/data/place-kinds.ts <dir>   # the kinds of place the search knows, for web and Android, after a change of place-kinds-list.ts (docs/development.md)
 node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
+(cd engine && cargo test)     # the shared logic's tests (rustup); the apps' builds compile it themselves, in Docker without Rust
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 pnpm --filter @openwebmap/web basemap-keep          # what the basemap must carry (apps/tiles/keep.json), after a style change
@@ -119,7 +126,7 @@ apps/android/maplibre/build.sh [version|source|archive]   # our MapLibre: its re
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
 apps/android/scripts/connected-test.sh <serial>     # its device tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
-apps/android/scripts/emulator-test.sh phone|tablet [<Class>[#<method>]]   # the device tests on an emulator of their own, as CI runs them
+apps/android/scripts/emulator-test.sh phone|phone-13|tablet [<Class>[#<method>]]   # the device tests on an emulator of their own, as CI runs them
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
 scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
@@ -146,7 +153,9 @@ build, update-region) only there: through the links they change what the Docker 
 - TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
-- The one exception is Rust: `apps/geocoder` (ADR 0011), `engine/` and `apps/tiles`. They build in Docker
+- Logic both apps need goes into `engine/crates/owm-core` (Rust, ADR 0025) once its area has moved there
+  (opening hours, alternative routes, public transport fares; navigation is moving: `nav/`): change it there, never in an app. Its rules: docs/development.md#shared-logic-engine.
+- The one exception is Rust: `engine/`, `apps/geocoder` (ADR 0011) and `apps/tiles`. The last two build in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
   the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder
   ranking change, rerun its eval against Photon: every category must stay at least as good
@@ -277,10 +286,10 @@ then every thread pays for reruns and a fix of its own.
   layouts: look there first. On a pull request it runs them at a phone's width only, on the merge
   train and main at a tablet's too: after a change to a wide layout, run `--tests '*AppFlowTabletTest'`
   of `:app:testDebugUnitTest` here (through `heavy-lock.sh`), or the train sends it back. The few that
-  need a device (docs/android.md#where-a-ui-test-runs) run when `apps/android` changes: on a phone and a
-  tablet emulator on the merge train, and on main after a merge by hand; on the phone on your PR with the
+  need a device (docs/android.md#where-a-ui-test-runs) run when `apps/android` changes: on phones with Android 11
+  and 13 and a tablet on the merge train, and on main after a merge by hand; on the one with Android 11 on your PR with the
   `ready-to-merge` label ([Merging](#merging)); use the Android UI workflow's `test` input for a class or
-  method. For the map on a wide screen run both on your branch before you merge by hand
+  method. For the map on a wide screen, and for alarms, notifications, services or permissions, run all on your branch before you merge by hand
   (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
@@ -342,7 +351,9 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
    doesn't allow republishing) and list it in that folder's README.
 2. Write a pure parser + tests, then a `TrafficSource` in `apps/traffic/src/sources/`.
 3. Register it in `apps/traffic/src/sources/all.ts`, add its id to `SourceId` in `packages/shared`.
-4. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,
+4. Read whether its licence lets us keep the data, and add it to `apps/archive/src/sources.ts`
+   (`null`: not recorded) and docs/data-sources/archive.md.
+5. Document it in `docs/data-sources/traffic.md` (publisher, licence, refresh rate,
    location referencing, quirks).
 
 ## Things to be careful about

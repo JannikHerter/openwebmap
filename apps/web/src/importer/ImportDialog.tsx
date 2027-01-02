@@ -1,10 +1,13 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { mergePlaces } from "../lib/exchange.ts";
 import { t, tn } from "../lib/i18n.ts";
+import { listsOf, withLists } from "../place/lists.ts";
 import { MAX_SAVED } from "../place/saved.ts";
 import { changeSaved, useSaved } from "../place/savedStore.ts";
+import { useDispatch } from "../state.tsx";
 import { TrackDialog } from "../trip/TrackDialog.tsx";
-import { type ImportItem, listOf, toSaved } from "./item.ts";
+import { type ImportItem, toSaved } from "./item.ts";
 import { canLocate, locate } from "./locate.ts";
 import { type Imported, readFiles } from "./readFiles.ts";
 import "./importDialog.css";
@@ -21,6 +24,7 @@ export function ImportDialog({
   files: File[];
   onDone: (message?: string) => void;
 }) {
+  const dispatch = useDispatch();
   const [read, setRead] = useState<Imported>();
   const done = useRef(onDone);
   done.current = onDone;
@@ -29,7 +33,10 @@ export function ImportDialog({
     let cancelled = false;
     void readFiles(files.map((blob) => ({ name: blob.name, blob }))).then((found) => {
       if (cancelled) return;
-      if (found.items.length || found.tracks) setRead(found);
+      if (found.tracks?.length) {
+        done.current();
+        dispatch({ type: "previewGpx", tracks: found.tracks });
+      } else if (found.items.length || found.tracks) setRead(found);
       else
         done.current(
           t(
@@ -46,7 +53,7 @@ export function ImportDialog({
     return () => {
       cancelled = true;
     };
-  }, [files]);
+  }, [files, dispatch]);
 
   if (read?.tracks)
     return <TrackDialog tracks={read.tracks} fromSettings onClose={() => onDone()} />;
@@ -72,42 +79,37 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
 
-  const { lists, rough, missing } = useMemo(() => {
+  const { ready, lists, rough, missing } = useMemo(() => {
+    // The first list still sets the merge order when copies have different notes or space runs out.
+    const byFirstList = new Map<string, ImportItem[]>();
     const lists = new Map<string, ImportItem[]>();
     const rough: Array<{ item: ImportItem; index: number }> = [];
     const missing: ImportItem[] = [];
     for (const [index, item] of items.entries()) {
       if (item.found || (item.lngLat && !item.approximate)) {
-        const list = lists.get(listOf(item));
-        if (list) list.push(item);
-        else lists.set(listOf(item), [item]);
+        const names = reviewLists(item);
+        addToList(byFirstList, names[0] ?? "", item);
+        for (const name of names) addToList(lists, name, item);
       } else if (item.lngLat) rough.push({ item, index });
       else missing.push(item);
     }
-    return { lists: [...lists], rough, missing };
+    return { ready: [...byFirstList.values()].flat(), lists: [...lists], rough, missing };
   }, [items]);
 
   const places = useMemo(() => {
-    const ready = lists.flatMap(([list, of]) => (leftOut.has(list) ? [] : of));
-    // (the card of such a place must not look as if it were exact)
-    const near = rough.flatMap(({ item, index }) =>
-      wanted.has(index)
-        ? [{ ...item, extra: { address: t("importRoughAddress"), ...item.extra } }]
-        : [],
-    );
-    return toSaved([...ready, ...near], saved);
-  }, [lists, rough, leftOut, wanted, saved]);
-  const { skipped } = useMemo(() => mergePlaces(saved, places), [saved, places]);
-  const count = lists.reduce((n, [, of]) => n + of.length, 0);
+    const near = rough.filter(({ index }) => wanted.has(index)).map(({ item }) => item);
+    return toSaved(chosenItems([...ready, ...near], leftOut), saved);
+  }, [ready, rough, leftOut, wanted, saved]);
+  const preview = useMemo(() => mergePlaces(saved, places), [saved, places]);
+  const { skipped } = preview;
+  const count = preview.added + preview.updated;
 
   const save = () => {
-    let merged = { added: 0, updated: 0, skipped: 0 };
+    let merged = preview;
     const kept = changeSaved((now) => {
-      const { saved: next, ...counts } = mergePlaces(now, places);
-      merged = counts;
-      return next;
+      merged = mergePlaces(now, places);
+      return merged.saved;
     });
-    // (also those saved already that came with a list)
     const n = merged.added + merged.updated;
     if (kept)
       outcome.current = merged.skipped
@@ -130,9 +132,9 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
       {read.tooBig ? <p>{t("importTooBig")}</p> : null}
       {read.damaged ? <p>{t("importDamaged")}</p> : null}
       <Lookup items={items} setItems={setItems} />
-      {count ? (
+      {ready.length ? (
         <section>
-          <h3>{tn("importReady", count)}</h3>
+          <h3>{tn("importReady", ready.length)}</h3>
           {lists.map(([list, of]) => (
             <div key={list} className="import-list">
               <Tick
@@ -141,15 +143,7 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
               >
                 {list || t("notOnList")}
               </Tick>
-              <details>
-                <summary>{tn("sharedListPlaces", of.length)}</summary>
-                <ul>
-                  {of.map((item, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a file can have one twice
-                    <Row key={i} item={item} />
-                  ))}
-                </ul>
-              </details>
+              <ListDetails items={of} />
             </div>
           ))}
         </section>
@@ -164,51 +158,110 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
           >
             {t("importAll")}
           </Tick>
-          <details>
-            <summary>{tn("sharedListPlaces", rough.length)}</summary>
-            {rough.map(({ item, index }) => (
-              <Tick
-                key={index}
-                checked={wanted.has(index)}
-                onChange={() => setWanted(toggled(wanted, index))}
-              >
-                {item.name}
-              </Tick>
-            ))}
-          </details>
+          <PlaceDetails items={rough}>
+            {(rows) =>
+              rows.map(({ item, index }) => (
+                <Tick
+                  key={index}
+                  checked={wanted.has(index)}
+                  onChange={() => setWanted(toggled(wanted, index))}
+                >
+                  {item.name}
+                </Tick>
+              ))
+            }
+          </PlaceDetails>
         </section>
       ) : null}
       {missing.length ? (
         <section>
           <h3>{tn("importMissing", missing.length)}</h3>
           <p className="hint">{t("importMissingHint")}</p>
-          <details>
-            <summary>{tn("sharedListPlaces", missing.length)}</summary>
-            <ul>
-              {missing.map((item, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a file can have one twice
-                <Row key={i} item={item} />
-              ))}
-            </ul>
-          </details>
+          <ListDetails items={missing} />
         </section>
       ) : null}
       {read.shapes ? <p className="hint">{t("importShapes")}</p> : null}
-      {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
       <div className="import-actions">
-        <button
-          type="button"
-          className="action primary"
-          disabled={places.length === 0}
-          onClick={save}
-        >
-          {tn("importSave", places.length)}
+        {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
+        {places.length > 0 && count === 0 && skipped === 0 ? (
+          <p>{t("importAlreadySaved")}</p>
+        ) : null}
+        <button type="button" className="action primary" disabled={count === 0} onClick={save}>
+          {tn("importSave", count)}
         </button>
         <button type="button" className="action" onClick={() => dialog.current?.close()}>
           {t("cancel")}
         </button>
       </div>
     </dialog>
+  );
+}
+
+/** A row appears in every list it belongs to, or in the group for no list (""). */
+function reviewLists(item: ImportItem): string[] {
+  const lists = listsOf(item.extra);
+  return lists.length ? lists : [""];
+}
+
+/** A ready row needs a checked list. Rough places passed here were ticked individually. */
+function chosenItems(items: ImportItem[], leftOut: ReadonlySet<string>): ImportItem[] {
+  if (!leftOut.size) return items;
+  return items.flatMap((item) => {
+    const lists = reviewLists(item);
+    const kept = lists.filter((list) => !leftOut.has(list));
+    if (!kept.length && !item.approximate) return [];
+    if (kept.length === lists.length) return [item];
+    return [{ ...item, extra: withLists(item.extra, kept) }];
+  });
+}
+
+function addToList(lists: Map<string, ImportItem[]>, name: string, item: ImportItem) {
+  const list = lists.get(name);
+  if (list) list.push(item);
+  else lists.set(name, [item]);
+}
+
+/** As in PlaceRows, show the first 50 places, then 200 more at a time. */
+const PAGE = 50;
+
+/** A closed group needs only its count. The selection always covers the whole group. */
+function PlaceDetails<T>({ items, children }: { items: T[]; children: (rows: T[]) => ReactNode }) {
+  const [limit, setLimit] = useState(0);
+  return (
+    <details onToggle={(event) => setLimit(event.currentTarget.open ? PAGE : 0)}>
+      <summary>{tn("sharedListPlaces", items.length)}</summary>
+      {limit ? children(items.slice(0, limit)) : null}
+      {limit && limit < items.length ? (
+        <button
+          type="button"
+          className="link-button"
+          onClick={(event) => {
+            // Keep the keyboard at the first new place when the button moves or disappears.
+            const group = event.currentTarget.closest("details");
+            flushSync(() => setLimit(limit + 4 * PAGE));
+            const next = group?.querySelectorAll<HTMLElement>("li, input")[limit];
+            next?.focus({ preventScroll: true });
+          }}
+        >
+          {t("showMorePlaces", { n: items.length - limit })}
+        </button>
+      ) : null}
+    </details>
+  );
+}
+
+function ListDetails({ items }: { items: ImportItem[] }) {
+  return (
+    <PlaceDetails items={items}>
+      {(rows) => (
+        <ul>
+          {rows.map((item, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a file can have one twice
+            <Row key={i} item={item} />
+          ))}
+        </ul>
+      )}
+    </PlaceDetails>
   );
 }
 
@@ -238,7 +291,7 @@ function Tick({
 function Row({ item }: { item: ImportItem }) {
   const address = item.found ? item.found.address : item.extra.address;
   return (
-    <li>
+    <li tabIndex={-1}>
       <span dir="auto">{item.found?.name ?? item.name}</span>
       {address ? (
         <span className="muted" dir="auto">

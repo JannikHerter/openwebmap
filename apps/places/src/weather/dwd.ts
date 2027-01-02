@@ -9,10 +9,12 @@ import type {
   WarningsResponse,
   WeatherWarning,
 } from "@openwebmap/shared";
+import { countryAt } from "@openwebmap/shared/countries";
 import { type Feed, feedOf } from "../feeds.ts";
+import { servedCountries } from "../region.ts";
 import { type Area, areaOf, inArea, type Ring } from "./areas.ts";
 import { GEOSPHERE_WARNINGS_URL, parseGeosphere } from "./geosphere.ts";
-import { type DrawnWarning, type MapFeed, WarningsMap } from "./map.ts";
+import { type DrawnWarning, type MapFeed, WarningsMap, warningCoverage } from "./map.ts";
 import type { MeteoAlarm, Warned } from "./meteoalarm.ts";
 import {
   METEOLUX_LANGS,
@@ -53,7 +55,8 @@ interface DwdFeature {
 /** Warnings of at least "moderate" severity with their areas ("minor" is left out as noise). */
 export function parseDwd(fc: { features?: DwdFeature[] }): Area[] {
   const out: Area[] = [];
-  for (const f of fc.features ?? []) {
+  if (!Array.isArray(fc.features)) throw new Error("DWD warnings: no list");
+  for (const f of fc.features) {
     const p = f.properties ?? {};
     const severity = SEVERITY[String(p.SEVERITY)];
     if (!severity || p.STATUS !== "Actual" || p.MSGTYPE === "Cancel") continue;
@@ -79,7 +82,8 @@ export function parseDwd(fc: { features?: DwdFeature[] }): Area[] {
     if (typeof p.ONSET === "string") warning.onset = p.ONSET;
     if (typeof p.EXPIRES === "string") warning.expires = p.EXPIRES;
     const area = areaOf(warning, polygons);
-    if (area) out.push(area);
+    if (!area) throw new Error("DWD warnings: one without its area");
+    out.push(area);
   }
   return out;
 }
@@ -362,7 +366,11 @@ export class WarningStore {
   }
 
   /** Warnings in force (not expired) at any of the points, most severe first. */
-  at(points: Array<[number, number]>, now = Date.now()): WarningsResponse {
+  at(
+    points: Position[],
+    now = Date.now(),
+    credited: readonly string[] = WARNING_SOURCES,
+  ): WarningsResponse {
     const found = new Map<string, WeatherWarning>();
     /** which of the points each warning covers ("0110") */
     const covers = new Map<WeatherWarning, string>();
@@ -403,7 +411,17 @@ export class WarningStore {
         ORDER[a.severity] - ORDER[b.severity] ||
         Math.max(now, time(a.onset, now)) - Math.max(now, time(b.onset, now)),
     );
-    return { warnings, ...(this.fetched ? { fetched: this.fetched } : {}) };
+    const countries = servedCountries();
+    const feeds = this.feedsFor(credited, now);
+    const coverage = points.map((point) => {
+      const country = countryAt(point);
+      if (!country || !countries.includes(country)) return "none";
+      const local = feeds.filter((f) => f.country === country);
+      // A server still waiting for its first poll has no data to show, even old data.
+      if (local.every((f) => f.checked === undefined)) return "none";
+      return warningCoverage(local, now);
+    });
+    return { warnings, coverage, ...(this.fetched ? { fetched: this.fetched } : {}) };
   }
 
   /** Every warning that can be drawn and hasn't ended, with its area as published. */
@@ -422,18 +440,13 @@ export class WarningStore {
         };
   }
 
-  /** The map layer: all warnings of the publishers a client credits, and where we have none. */
-  onMap(
-    countries: readonly string[],
-    credited: readonly string[],
-    { now = Date.now(), coast = false }: { now?: number; coast?: boolean } = {},
-  ): WarningsMapResponse {
+  private feedsFor(credited: readonly string[], now: number): MapFeed[] {
     const own = (
       source: MapFeed["source"],
       country: keyof typeof this.checked,
       missing = false,
     ): MapFeed => ({ source, country, checked: this.checked[country], missing });
-    const feeds = [
+    return [
       own("dwd", "de"),
       own("knmi", "nl"),
       own("geosphere", "at"),
@@ -441,6 +454,15 @@ export class WarningStore {
       ...(this.neighbours?.store.mapFeeds(now, credited.includes("dhmz")) ?? []),
       ...(this.neighbours?.national?.mapFeeds(now) ?? []),
     ].filter((f) => credited.includes(f.source));
+  }
+
+  /** The map layer: all warnings of the publishers a client credits, and where we have none. */
+  onMap(
+    countries: readonly string[],
+    credited: readonly string[],
+    { now = Date.now(), coast = false }: { now?: number; coast?: boolean } = {},
+  ): WarningsMapResponse {
+    const feeds = this.feedsFor(credited, now);
     const warnings = [...this.drawn(now)].filter((w) => credited.includes(w.warning.source));
     return this.map.build({ warnings, feeds, countries, coast }, now);
   }

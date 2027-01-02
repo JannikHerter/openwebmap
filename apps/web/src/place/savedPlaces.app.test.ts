@@ -1,6 +1,8 @@
 // @vitest-environment page
 import { expect, onTestFinished, test, vi } from "vitest";
-import { box, button, click, fill, openApp, option, screen } from "../test/app.tsx";
+import { parsePlaces } from "../importer/geojson.ts";
+import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
+import { act, box, button, click, fill, openApp, option, screen } from "../test/app.tsx";
 import { catchDownloads } from "../test/downloads.ts";
 import { MAX_SAVED, type SavedPlace } from "./saved.ts";
 
@@ -13,6 +15,65 @@ const places = (n: number, list?: string): SavedPlace[] =>
     ...(list ? { list } : {}),
   }));
 const saved = (): SavedPlace[] => JSON.parse(localStorage.getItem("owm:saved") ?? "[]");
+
+const cathedral = {
+  geometry: { type: "Point", coordinates: [6.958138, 50.9413035] },
+  properties: { name: "Kölner Dom", osm_type: "W", osm_id: 4532022, extra: { wikidata: "Q4176" } },
+};
+const routes = { "/api/search/api": { features: [cathedral] } };
+const note = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Note" });
+
+async function findCathedral() {
+  await fill(box("Search places and addresses"), "Kölner Dom");
+  await click(await option(/Kölner Dom/));
+  await screen.findByRole("article", { name: "Kölner Dom" });
+}
+
+test("a place saved from search keeps its star and note when its link reopens", async () => {
+  await openApp("/", { routes });
+  await findCathedral();
+  await click(button("Save"));
+  await fill(note(), "South tower");
+  await act(async () => note().blur());
+  expect(saved()).toMatchObject([{ id: "W4532022", note: "South tower" }]);
+  expect(new URL(location.href).searchParams.get("osm")).toBe("w4532022");
+
+  await openApp(location.href, { keepStorage: true, routes });
+  expect(button("Saved").getAttribute("aria-pressed")).toBe("true");
+  expect(note().value).toBe("South tower");
+  await fill(note(), "North tower");
+  await click(button("Home"));
+  expect(saved()).toMatchObject([{ id: "W4532022", note: "North tower", label: "home" }]);
+  // Keep Undo available while the test saves the place again on a busy machine.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await click(button("Saved"));
+  expect(saved()).toEqual([]);
+  await click(button("Save"));
+  await click(button("Undo"));
+  expect(saved()).toMatchObject([{ id: "w4532022", note: "North tower", label: "home" }]);
+  expect(note().value).toBe("North tower");
+});
+
+test("search recognises the place restored from a GeoJSON backup", async () => {
+  const backup = toGeoJSON([
+    {
+      id: "W4532022",
+      name: "Cologne Cathedral",
+      lngLat: [6.958138, 50.9413035],
+      osm: { type: "way", id: 4532022 },
+      note: "Meet here",
+      list: "Trip",
+    },
+  ]);
+  const restored = mergePlaces([], parsePlaces(backup)).saved;
+  await openApp("/", { routes, stored: { saved: restored } });
+  await findCathedral();
+  expect(button("Saved").getAttribute("aria-pressed")).toBe("true");
+  expect(note().value).toBe("Meet here");
+  await click(button("Trip"));
+  expect(saved()).toMatchObject([{ id: "w4532022", note: "Meet here" }]);
+  expect(saved()[0]).not.toHaveProperty("list");
+});
 
 /** `navigator.storage.persist`, as Chrome answers a site it doesn't know yet. */
 function storageManager() {

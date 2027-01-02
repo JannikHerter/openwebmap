@@ -1,8 +1,6 @@
-import type { ParkingSite } from "@openwebmap/shared";
-import { useEffect, useState } from "react";
 import { formatAgo } from "../lib/format.ts";
 import { t, tn } from "../lib/i18n.ts";
-import { cardFeed } from "../place/nearbyFeed.ts";
+import { useCardFeed } from "../place/nearbyFeed.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
@@ -22,36 +20,27 @@ export function isCarPark(place: Place): boolean {
 
 /** Free spaces right now for a car park with live counts, refreshed every 2 minutes. */
 export function ParkingInfo({ place }: { place: Place }) {
-  const [site, setSite] = useState<ParkingSite>();
-  useEffect(() => {
-    setSite(undefined);
-    const controller = new AbortController();
-    const load = () =>
-      cardFeed(place.lngLat, fetchParking, 200, controller.signal)
-        // with its name: "P2" takes P2's count, not the closer P3's
-        .then((res) => setSite(assignSites([place], res.sites).get(place.id)))
-        .catch(() => {});
-    void load();
-    const timer = setInterval(() => !document.hidden && load(), 120_000);
-    return () => {
-      clearInterval(timer);
-      controller.abort();
-    };
-  }, [place]);
-
+  const feed = useCardFeed(place.lngLat, fetchParking, 200, 120_000);
+  if (!feed) return null;
+  // with its name: "P2" takes P2's count, not the closer P3's
+  const site = assignSites([place], feed.answer.sites).get(place.id);
   const label = site ? freeLabel(site) : undefined;
   if (!site || !label) return null;
+  const title = t(feed.stale ? "lastKnownAvailability" : "parkingLive");
   return (
-    <section className="charging-info parking-info" aria-label={t("parkingLive")}>
+    <section className="charging-info parking-info" aria-label={title}>
       <h3>
-        <Icon name="parking" size={16} /> {t("parkingLive")}
+        <Icon name="parking" size={16} /> {title}
       </h3>
-      <p className={label.free > 0 ? "free" : "busy"}>
+      <p className={feed.stale ? "muted" : label.free > 0 ? "free" : "busy"}>
         {label.free > 0
           ? label.total
             ? tn("parkingFreeOf", label.free, { total: label.total })
             : tn("parkingFree", label.free)
           : t("parkingFull")}
+        {site.standardSpacesFor
+          ? ` · ${t("parkingRiders", { network: site.standardSpacesFor })}`
+          : ""}
         {site.open === false ? ` · ${t("closedNow")}` : ""}
       </p>
       <p className="muted small">
@@ -73,7 +62,7 @@ export function ParkingInfo({ place }: { place: Place }) {
           </>
         ) : null}
       </p>
-      <UsualOccupancy site={site} />
+      <UsualOccupancy site={site} stale={feed.stale} />
     </section>
   );
 }

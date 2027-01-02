@@ -60,6 +60,23 @@ internal fun streetTyped(names: Map<String, String>, words: List<String>, same: 
     }.any { it.isEmpty() }
 
 /**
+ * The street's town, quarter or postcode was typed too, not only its name and perhaps the country:
+ * "Hoofdstraat Haren", but not "Rue Haute France". A word of the name typed says nothing about the town.
+ */
+internal fun townTyped(index: RegionIndex, info: DocInfo, typed: List<String>, same: SameWords): Boolean {
+    // ("France" isn't Tremblay-en-France)
+    val town = info.parts.take(CITY + 1).filter { it != 0 }
+        .flatMapTo(HashSet()) { townWords(index.part(it).orEmpty(), listOf(typed)) }
+    info.postcode?.let { town += words(it) + normPostcode(it) }
+    // (every word typed, so not an "alt_name" like "Weg te Haren")
+    val name = wordsOf(today(info.names).filter { (k, n) -> besides(mapOf(k to n), typed, same) { true }.any { it.isEmpty() } }.values)
+    // (still typing: "Hare", but "FR" isn't Frévent)
+    fun begins(word: String) = long(word) && town.any { it.startsWith(word) }
+    fun of(words: Set<String>, word: String) = (same[word].orEmpty() + word).any { it in words }
+    return typed.any { (of(town, it) || begins(it)) && !of(name, it) }
+}
+
+/**
  * The words of a town's names, of those whose first word was typed: "Frankfurt" is Frankfurt am
  * Main, but "Baza" isn't Cortes de Baza.
  */
@@ -167,12 +184,25 @@ internal class TypedTown(
      */
     private fun besides(names: Map<String, String>, reading: Int) = besides(names, readings[reading], same, ::long)
 
-    /** A house on a street. `quarter`: the names of its own quarter. */
-    fun house(target: Target, hn: Hn, reading: Int, info: DocInfo, whole: Boolean, quarter: List<Map<String, String>>) {
+    /**
+     * A house on a street. `quarter`: the names of its own quarter. `around`: the municipality typed, if the house is in
+     * a village of it. That is no other town, but the town's street still comes before houses that are in one
+     * ("Kalverstraat 1 Utrecht": De Meern, a village of Utrecht, then Utrecht's street, then Loosdrecht in the province).
+     */
+    fun house(
+        target: Target,
+        hn: Hn,
+        reading: Int,
+        info: DocInfo,
+        whole: Boolean,
+        quarter: List<Map<String, String>>,
+        around: List<String>,
+    ) {
         if (there) return
         val own = own(info) + wordsOf(info.names.values).let(::listOf) + quarter.map { townWords(it, readings) }
-        val levels = readings[reading].map { levelOf(it, own) }
-        there = whole && levels.all { it == Level.WORD }
+        there = whole && readings[reading].all { levelOf(it, own) == Level.WORD }
+        val orAround = own.plusElement(wordsOf(around))
+        val levels = readings[reading].map { levelOf(it, orAround) }
         val postcode = index.postcodeText(hn.postcode) ?: info.postcode
         val names = today(info.names)
         houses += House(target, hn.lon, hn.lat, postcode, reading, whole, wordsOf(names.values), besides(names, reading), levels)

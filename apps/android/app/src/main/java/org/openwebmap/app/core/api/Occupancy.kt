@@ -3,13 +3,10 @@ package org.openwebmap.app.core.api
 import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.REGION_ZONE
 import org.openwebmap.app.core.model.Place
-import org.openwebmap.app.core.text.openAt
-import org.openwebmap.app.core.text.placeNow
-import org.openwebmap.app.core.text.simpleSchedule
-import java.time.DayOfWeek
+import org.openwebmap.app.core.text.OpenState
+import org.openwebmap.app.core.text.openingHours
 import java.time.Instant
 import java.time.ZoneId
-import java.time.temporal.TemporalAdjusters
 
 /*
  * How busy a place is, from the counts its operator publishes (`/v1/occupancy`). A port of the
@@ -87,20 +84,19 @@ class OccupancyApi(private val http: Http, private val nowMs: () -> Long = Syste
 
 /** Sensors can count outside public hours: known closures are left out, and old readings. */
 fun VenueOccupancy.forCard(place: Place, now: Long): VenueOccupancy? {
-    val hours = place.tags["opening_hours"]?.let(::simpleSchedule)
+    val hours = place.openingHours(now, week = true, zone)
     val fresh = live?.takeIf {
         val at = epochMs(it.updated) ?: return@takeIf false
         val until = epochMs(it.until) ?: return@takeIf false
         it.count >= 0 && now in at until until &&
-            (hours == null || (openAt(hours, placeNow(zone, now)) && openAt(hours, placeNow(zone, at))))
+            hours?.state != OpenState.CLOSED && place.openingHours(at, zone = zone)?.state != OpenState.CLOSED
     }
     val chart = typical?.takeIf { it.week.size == 7 && it.week.all { row -> row.size == 24 } }?.let {
         // Hours can depend on the season: each weekday's are those of its next date.
-        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         it.copy(week = it.week.mapIndexed { day, row ->
-            val slots = hours?.invoke(today.with(TemporalAdjusters.nextOrSame(DayOfWeek.of(day + 1))))
+            val slots = hours?.week?.find { ahead -> ahead.date.dayOfWeek.value == day + 1 }?.ranges
             row.mapIndexed { hour, value ->
-                value?.takeIf { n -> n >= 0 && (slots == null || slots.any { slot -> slot.first <= hour * 60 + 59 && slot.last >= hour * 60 }) }
+                value?.takeIf { n -> n >= 0 && (slots == null || slots.any { slot -> slot.from < (hour + 1) * 60 && slot.to > hour * 60 }) }
             }
         })
     }?.takeIf { hourRange(it) != null }

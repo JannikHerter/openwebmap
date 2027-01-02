@@ -156,6 +156,7 @@ export function ReachPanel() {
   useEffect(() => {
     if (!place) return;
     const controller = new AbortController();
+    setData(undefined);
     setStatus("loading");
     const { signal } = controller;
     const ask = () => {
@@ -165,12 +166,13 @@ export function ReachPanel() {
         : fetchIsochrone(place.lngLat, minutes, mode, options, signal)
       )
         .then((fc) => {
+          if (signal.aborted) return;
           setData(fc);
           setStatus("ready");
         })
         .catch((err: unknown) => {
-          if ((err as Error).name === "AbortError") return;
-          setData(undefined);
+          // Cancelling while reading the body can surface as a routing error.
+          if (signal.aborted) return;
           const transit = err instanceof TransitError ? err : undefined;
           // (a server from before there was this)
           setStatus(transit?.busy ? "busy" : transit?.noRoute ? "missing" : failureOf(err));

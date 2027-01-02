@@ -21,8 +21,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalPointerSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.positionInParent
@@ -33,6 +35,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -103,6 +107,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -131,7 +136,9 @@ import org.openwebmap.app.core.api.climbM
 import org.openwebmap.app.core.api.Span
 import org.openwebmap.app.core.api.TripUse
 import org.openwebmap.app.core.api.Use
+import org.openwebmap.app.core.api.Charge
 import org.openwebmap.app.core.api.ChargePlan
+import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
@@ -154,8 +161,11 @@ import org.openwebmap.app.core.model.EV_START_PCT
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TRUCK_HEIGHT
+import org.openwebmap.app.core.model.TRUCK_WEIGHT
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.model.TrafficSummary
@@ -168,11 +178,22 @@ import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.core.text.formatFuelEstimate
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.Sketch
 
 @Composable
-internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, requestLocation: () -> Unit) {
+internal fun DirectionsPanel(
+    vm: AppViewModel,
+    ui: UiState,
+    settings: Prefs,
+    requestLocation: () -> Unit,
+    position: TransitListPosition?,
+) {
+    if (ui.gpxPreview != null) {
+        TrackPreview(vm, ui.gpxPreview)
+        return
+    }
     val prefs = tripPrefs(ui, settings)
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
@@ -188,11 +209,12 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         if (card != null) raiseSheet()
     }
     val sharing = ui.transitSearch?.sharing
-    val scroll = rememberPanelScroll(sharing?.from, listed = sharing != null)
-    // While trips with shared vehicles may still come, the phone's sheet is as high as it can get:
+    val scroll = rememberPanelScroll(position, sharing?.from, listed = sharing != null)
+    // While more trips may still come, the phone's sheet is as high as it can get:
     // it would rise with them under a short list, and the map with it.
     val high = if (sharing != null) scroll.panel.fillMaxHeight() else scroll.panel
     Column(high.verticalScroll(scroll.state).testTag("directionsPanel")) {
+        val invalidTruck = !prefs.transit && prefs.mode == TravelMode.CAR && prefs.routeOptions.invalidTruck
         val canSwap = vm.canSwap()
         PanelHeader(stringResource(R.string.directions), onBack = { vm.back() }) {
             if (ui.to != null) {
@@ -229,7 +251,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // with two stops or more, the quickest order of them (which knows nothing of the times to
             // be somewhere)
             if (!prefs.transit && ui.to != null && ui.via.size >= 2 && ui.via.none { it.visit?.isFixed == true }) {
-                TextButton(onClick = vm::optimizeStops, Modifier.padding(start = 8.dp).testTag("optimizeStops"), enabled = ui.optimizeLoad != Load.LOADING) {
+                TextButton(onClick = vm::optimizeStops, Modifier.padding(start = 8.dp).testTag("optimizeStops"), enabled = !invalidTruck && ui.optimizeLoad != Load.LOADING) {
                     OwmIcon(R.drawable.ic_directions, null, size = 18.dp)
                     Text(stringResource(if (ui.optimizeLoad == Load.LOADING) R.string.optimizing else R.string.optimizeStops), Modifier.padding(start = 6.dp))
                 }
@@ -244,8 +266,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             )
         }
         if (!prefs.transit && ui.outing == null && ui.activeTrack == null) StopTimes(vm, ui, prefs)
-        val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
-        ModeTabs(prefs, ui.modeTimes, comparing, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
+        ModeTabs(prefs, ui, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
         // wrap instead of running off the edge of a narrow side panel or with long (German) labels
         // at the phone sheet's middle stop, all down to these chips shows, and the top of the
@@ -263,8 +284,16 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // an Outing's time is its Approach's
             if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(
                 ui.tripTime, ui.arriveBy,
-                // the clock of the place the time is about: the start's, or for an arrival the destination's
-                zoneOf = { arriveBy -> (if (arriveBy) ui.to else ui.from)?.lngLat?.let(::zoneAt) ?: ZoneId.systemDefault() },
+                now = vm::now,
+                zoneOf = { arriveBy ->
+                    // An Outing times the journey from home to the start of the walk or ride.
+                    val point = when {
+                        ui.outing == null -> (if (arriveBy) ui.to else ui.from)?.lngLat
+                        arriveBy -> ui.route?.shape?.firstOrNull() ?: ui.from?.lngLat
+                        else -> (ui.outing.from ?: ui.outingStart)?.lngLat
+                    }
+                    point?.let(::zoneAt) ?: ZoneId.systemDefault()
+                },
                 onTime = vm::setTripTime,
             )
             OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }
@@ -305,6 +334,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 )
             }
         }
+        if (invalidTruck) StatusRow(stringResource(R.string.truckDimensionsInvalid))
         DirectionsCardBox(card == DirectionsCard.OPTIONS) { OptionsCard(vm, prefs) }
         DirectionsCardBox(card == DirectionsCard.MODES && prefs.transit) { TransitModes(vm, prefs.preferredModes) }
         DirectionsCardBox(card == DirectionsCard.TOOLS && !prefs.transit) { TripTools(vm, ui, prefs) }
@@ -326,9 +356,15 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 } else {
                     TransitIncomplete(vm.transitEndpoints(), locale)
                 }
+                ui.transitSearch?.plan?.noTimetable?.let { NoTimetableNote(R.string.noTimetableNear, it) }
                 if (ui.transitSearch?.preferredModesMissing == true) {
+                    val note = when {
+                        sharing == null -> R.string.transitModesUnavailable
+                        sharing.rentalsFirst -> R.string.transitModesFirst
+                        else -> R.string.transitModesUnshared
+                    }
                     Text(
-                        stringResource(if (sharing != null) R.string.transitModesUnshared else R.string.transitModesUnavailable),
+                        stringResource(note),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -349,7 +385,10 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     if (uncovered != null) stringResource(R.string.transitNotIn, countryName(uncovered, locale))
                     else stringResource(if (prefs.transit) R.string.transitNone else R.string.noRoute),
                 )
-                if (prefs.transit && uncovered == null) TransitIncomplete(vm.transitEndpoints(), locale)
+                if (prefs.transit) {
+                    ui.transitSearch?.plan?.noTimetable?.let { NoTimetableNote(R.string.noTimetableNear, it) }
+                    if (uncovered == null) TransitIncomplete(vm.transitEndpoints(), locale)
+                }
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
                 StatusRow(stringResource(R.string.routeTooFar, displayDistance(ui.tooFarM ?: routeLimitM(prefs.mode, prefs.routeOptions), locale)))
@@ -404,7 +443,7 @@ private fun activeOptions(prefs: Prefs): Int {
     if (prefs.transit) {
         // sharing only counts while its chip shows (not with a wheelchair or a bike along)
         return listOf(
-            prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, o.bikeOnBoard,
+            prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, prefs.chances, o.bikeOnBoard,
             o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair,
         ).count { it }
     }
@@ -434,6 +473,7 @@ internal fun DisclosureChip(
     @DrawableRes icon: Int? = null,
     /** A chevron at its end: for a chip that opens a menu (one that opens a card shows it by its colour). */
     chevron: Boolean = false,
+    wrapLabel: Boolean = false,
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
     // a button that opens something (not a filter that is on or off: a screen reader says
@@ -442,7 +482,7 @@ internal fun DisclosureChip(
     AssistChip(
         onClick = onClick,
         label = {
-            Text(label, maxLines = 1)
+            Text(label, maxLines = if (wrapLabel) Int.MAX_VALUE else 1)
             if (count > 0) {
                 Surface(
                     Modifier.padding(start = 6.dp).clearAndSetSemantics {},
@@ -465,6 +505,8 @@ internal fun DisclosureChip(
         } else {
             null
         },
+        // Give long words room between the icons at large text sizes.
+        horizontalArrangement = if (wrapLabel) Arrangement.spacedBy(4.dp) else AssistChipDefaults.horizontalArrangement(),
         colors = if (open) {
             AssistChipDefaults.assistChipColors(
                 containerColor = scheme.secondaryContainer,
@@ -525,11 +567,11 @@ private fun TransitModes(vm: AppViewModel, preferred: Set<VehicleKind>) {
 @Composable
 private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
     Column {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = prefs.wheelchair,
                 onClick = { vm.setWheelchair(!prefs.wheelchair) },
-                label = { Text(stringResource(R.string.stepFree)) },
+                label = { Text(stringResource(R.string.preferStepFreeWalks)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_accessibility, null, size = 18.dp) },
                 modifier = Modifier.testTag("stepFree"),
             )
@@ -551,7 +593,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         // one's own bike along (web: TransitOptions)
         FilterChip(
             selected = prefs.routeOptions.bikeOnBoard,
-            onClick = { vm.setOptions(prefs.routeOptions.copy(bikeOnBoard = !prefs.routeOptions.bikeOnBoard)) },
+            onClick = { vm.setOptions { copy(bikeOnBoard = !prefs.routeOptions.bikeOnBoard) } },
             label = { Text(stringResource(R.string.transitBike)) },
             leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
             modifier = Modifier.testTag("bikeOnBoard"),
@@ -560,7 +602,7 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         if (!prefs.wheelchair) {
             FilterChip(
                 selected = prefs.routeOptions.parkRide,
-                onClick = { vm.setOptions(prefs.routeOptions.copy(parkRide = !prefs.routeOptions.parkRide)) },
+                onClick = { vm.setOptions { copy(parkRide = !prefs.routeOptions.parkRide) } },
                 label = { Text(stringResource(R.string.transitParkRide)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_car, null, size = 18.dp) },
                 modifier = Modifier.testTag("parkRide"),
@@ -570,15 +612,23 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
         if (!prefs.wheelchair && !prefs.routeOptions.bikeOnBoard) {
             FilterChip(
                 selected = prefs.routeOptions.sharing,
-                onClick = { vm.setOptions(prefs.routeOptions.copy(sharing = !prefs.routeOptions.sharing)) },
+                onClick = { vm.setOptions { copy(sharing = !prefs.routeOptions.sharing) } },
                 label = { Text(stringResource(R.string.useSharing)) },
                 leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
                 modifier = Modifier.testTag("sharing"),
             )
         }
+        FilterChip(
+            selected = prefs.chances,
+            onClick = { vm.setChances(!prefs.chances) },
+            label = { Text(stringResource(R.string.transitChances)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_clock, null, size = 18.dp) },
+            modifier = Modifier.testTag("chances"),
+        )
         val notes = listOfNotNull(
+            stringResource(R.string.transitChancesNote).takeIf { prefs.chances },
             stringResource(R.string.regionalOnlyNote).takeIf { prefs.regionalOnly },
-            stringResource(R.string.transitWheelchairNote).takeIf { prefs.wheelchair },
+            stringResource(R.string.preferStepFreeWalksNote).takeIf { prefs.wheelchair },
             stringResource(R.string.transitBikeNote).takeIf { prefs.routeOptions.bikeOnBoard },
             stringResource(R.string.transitParkRideNote).takeIf { prefs.routeOptions.parkRide && !prefs.wheelchair },
         )
@@ -590,13 +640,23 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
 
 /**
  * When to go (public transport, or a car trip planned ahead): one chip ("Leave now", "Depart 17:30", "Arrive by 9:00")
- * with a menu, and the day beside it once a time is chosen.
+ * with a menu, and the day beside it so either can be chosen first.
  */
 @Composable
-private fun WhenChip(time: Long?, arriveBy: Boolean, zoneOf: (Boolean) -> ZoneId, onTime: (Long?, Boolean) -> Unit) {
+private fun WhenChip(time: Long?, arriveBy: Boolean, now: () -> Long, zoneOf: (Boolean) -> ZoneId, onTime: (Long?, Boolean) -> Unit) {
     val context = LocalContext.current
     val zone = zoneOf(arriveBy)
     var menu by remember { mutableStateOf(false) }
+    fun chooseTime(arrival: Boolean) {
+        menu = false
+        val target = zoneOf(arrival)
+        // The dialog edits only the clock. Keep the day shown on the date chip even
+        // when the same instant falls on another day at the other end of the trip.
+        val initial = time?.let {
+            Instant.ofEpochMilli(it).atZone(zone).withZoneSameLocal(target).toInstant().toEpochMilli()
+        }
+        pickTime(context, initial, target) { onTime(it, arrival) }
+    }
     Box {
         DisclosureChip(
             label = when {
@@ -616,28 +676,32 @@ private fun WhenChip(time: Long?, arriveBy: Boolean, zoneOf: (Boolean) -> ZoneId
                 onTime(null, false)
             }
             WhenItem(stringResource(R.string.departLabel), time != null && !arriveBy, "timeDepart") {
-                menu = false
-                pickTime(context, time, zoneOf(false)) { onTime(it, false) }
+                chooseTime(arrival = false)
             }
             WhenItem(stringResource(R.string.arriveLabel), time != null && arriveBy, "timeArrive") {
-                menu = false
-                pickTime(context, time, zoneOf(true)) { onTime(it, true) }
+                chooseTime(arrival = true)
             }
         }
     }
-    if (time != null) {
+    val day = if (time == null) {
+        stringResource(R.string.timelineToday)
+    } else {
         val locale = LocalLocale.current.platformLocale
-        val dateLabel = stringResource(R.string.tripDate, mediumDate(context, time, zone))
-        AssistChip(
-            onClick = { pickDate(context, time, zone) { onTime(it, arriveBy) } },
-            label = { Text(Instant.ofEpochMilli(time).atZone(zone).format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale))) },
-            leadingIcon = { OwmIcon(R.drawable.ic_calendar, null, size = 18.dp) },
-            shape = CircleShape,
-            modifier = Modifier.testTag("tripDate").semantics {
-                contentDescription = dateLabel
-            },
-        )
+        val pattern = DateFormat.getBestDateTimePattern(locale, "EEEMMMd")
+        Instant.ofEpochMilli(time).atZone(zone).format(DateTimeFormatter.ofPattern(pattern, locale))
     }
+    val dateLabel = stringResource(R.string.tripDate, if (time == null) day else mediumDate(context, time, zone))
+    AssistChip(
+        onClick = {
+            // Read the current minute at the tap. Confirming today keeps "Leave now" and live traffic.
+            val current = time ?: now() / 60_000 * 60_000
+            pickDate(context, current, zone) { if (it != current) onTime(it, arriveBy) }
+        },
+        label = { Text(day) },
+        leadingIcon = { OwmIcon(R.drawable.ic_calendar, null, size = 18.dp) },
+        shape = CircleShape,
+        modifier = Modifier.testTag("tripDate").semantics { contentDescription = dateLabel },
+    )
 }
 
 @Composable
@@ -746,11 +810,11 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 // an own vehicle knows its engine, range and size
                 val own = prefs.vehicle != null
                 if (o.vehicle == Vehicle.TRUCK && !own) {
-                    FilterChip(true, { editing = OptionField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${number(o.truckHeightM)}") }, Modifier.testTag("truckHeight"))
-                    FilterChip(true, { editing = OptionField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${number(o.truckWeightT)}") }, Modifier.testTag("truckWeight"))
+                    FilterChip(true, { editing = OptionField.HEIGHT }, { Text("${stringResource(R.string.truckHeight)}: ${o.truckHeightM?.let(::number) ?: "—"}") }, Modifier.testTag("truckHeight"))
+                    FilterChip(true, { editing = OptionField.WEIGHT }, { Text("${stringResource(R.string.truckWeight)}: ${o.truckWeightT?.let(::number) ?: "—"}") }, Modifier.testTag("truckWeight"))
                 }
-                FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
-                FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
+                FilterChip(o.avoidTolls, { vm.setOptions { copy(avoidTolls = !o.avoidTolls) } }, { Text(stringResource(R.string.avoidTolls)) })
+                FilterChip(o.avoidHighways, { vm.setOptions { copy(avoidHighways = !o.avoidHighways) } }, { Text(stringResource(R.string.avoidHighways)) })
                 if (o.vehicle == Vehicle.CAR && !own) {
                     val engine = stringResource(if (o.electric) R.string.engineElectric else prefs.carFuel.label)
                     ChoiceChip<CarFuel?>(
@@ -774,16 +838,16 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                     ChoiceChip(
                         "${stringResource(R.string.evStart)}: ${percent(o.evStartPct, locale)}", o.evStartPct != 100,
                         EV_START_PCT.reversed().map { it to percent(it, locale) }, "evStart",
-                    ) { vm.setOptions(o.copy(evStartPct = it)) }
+                    ) { vm.setOptions { copy(evStartPct = it) } }
                     ChoiceChip(
                         "${stringResource(R.string.evReserve)}: ${percent(o.evReservePct, locale)}", o.evReservePct != 20,
                         EV_RESERVE_PCT.map { it to percent(it, locale) }, "evReserve",
-                    ) { vm.setOptions(o.copy(evReservePct = it)) }
+                    ) { vm.setOptions { copy(evReservePct = it) } }
                 }
                 if (o.vehicle.supportsEco) {
                     FilterChip(
                         o.eco,
-                        { vm.setOptions(o.copy(eco = !o.eco)) },
+                        { vm.setOptions { copy(eco = !o.eco) } },
                         { Text(stringResource(R.string.ecoRoute)) },
                         Modifier.testTag("eco"),
                         leadingIcon = { OwmIcon(R.drawable.ic_eco, null, size = 16.dp) },
@@ -791,13 +855,13 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 }
             }
             TravelMode.BIKE -> ChoiceChip(stringResource(o.bikeType.label), o.bikeType != BikeType.CITY, BikeType.entries.map { it to stringResource(it.label) }, "bikeType") {
-                vm.setOptions(o.copy(bikeType = it))
+                vm.setOptions { copy(bikeType = it) }
             }
             TravelMode.WALK -> {
                 val hike = !prefs.wheelchair && o.walkType == WalkType.HIKE
                 if (!prefs.wheelchair) {
                     ChoiceChip(stringResource(o.walkType.label), hike, WalkType.entries.map { it to stringResource(it.label) }, "walkType") {
-                        vm.setOptions(o.copy(walkType = it))
+                        vm.setOptions { copy(walkType = it) }
                     }
                 }
                 if (hike) {
@@ -806,7 +870,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                         true,
                         SAC_LEVELS.map { it to sacLabel(it) },
                         "hikeDifficulty",
-                    ) { vm.setOptions(o.copy(hikeDifficulty = it)) }
+                    ) { vm.setOptions { copy(hikeDifficulty = it) } }
                 } else {
                     FilterChip(
                         prefs.wheelchair,
@@ -826,7 +890,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 Modifier.testTag("routeSpeed"),
             )
         }
-        if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions(o.copy(avoidFerries = !o.avoidFerries)) }, { Text(stringResource(R.string.avoidFerries)) })
+        if (!prefs.transit) FilterChip(o.avoidFerries, { vm.setOptions { copy(avoidFerries = !o.avoidFerries) } }, { Text(stringResource(R.string.avoidFerries)) })
     }
     when (editing) {
         null -> Unit
@@ -840,7 +904,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 else text.replace(',', '.').toDoubleOrNull()?.takeIf { it >= range.first && it <= range.last }
             },
             onDismiss = { editing = null },
-        ) { v -> vm.setOptions(o.copy(speeds = if (v == 0.0) o.speeds - mode else o.speeds + (mode to v))) }
+        ) { v -> vm.setOptions { copy(speeds = if (v == 0.0) speeds - mode else speeds + (mode to v)) } }
         OptionField.EV_RANGE -> NumberDialog(
             title = rangeLabel,
             initial = if (o.electric) rangeValue.toString() else "",
@@ -853,16 +917,18 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
             onDismiss = { editing = null },
         ) { v ->
             // Confirming a rounded miles value unchanged must preserve the exact stored range.
-            if (v != rangeValue.toDouble()) vm.setOptions(o.copy(evRangeKm = (v * units.kmPerUnit).roundToInt()))
+            if (v != rangeValue.toDouble()) vm.setVehicleDetails { copy(evRangeKm = (v * units.kmPerUnit).roundToInt()) }
         }
         else -> {
             val height = editing == OptionField.HEIGHT
+            val limits = if (height) TRUCK_HEIGHT else TRUCK_WEIGHT
             NumberDialog(
                 title = stringResource(if (height) R.string.truckHeight else R.string.truckWeight),
-                initial = number(if (height) o.truckHeightM else o.truckWeightT),
-                parse = { t -> t.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() } },
+                initial = (if (height) o.truckHeightM else o.truckWeightT)?.let(::number).orEmpty(),
+                hint = "${number(limits.start)}–${number(limits.endInclusive)}",
+                parse = { t -> t.replace(',', '.').toDoubleOrNull()?.takeIf { it in limits } },
                 onDismiss = { editing = null },
-            ) { v -> vm.setOptions(if (height) o.copy(truckHeightM = v) else o.copy(truckWeightT = v)) }
+            ) { v -> vm.setVehicleDetails { if (height) copy(truckHeightM = v) else copy(truckWeightT = v) } }
         }
     }
 }
@@ -943,8 +1009,8 @@ private fun EnergyLine(route: Route, fuel: CarFuel, locale: Locale, cost: @Compo
         CarFuel.DIESEL -> R.string.energyDiesel
         CarFuel.HYBRID -> R.string.energyHybrid
     }
-    val amount = String.format(locale, "%.1f", e.amount)
-    EnergyText(stringResource(label, amount, Math.round(e.co2Kg ?: 0.0).toString())) { cost(Span(e.amount, e.amount), amount) }
+    val (amount, co2) = formatFuelEstimate(e.amount, e.co2Kg ?: 0.0, locale)
+    EnergyText(stringResource(label, amount, co2)) { cost(Span(e.amount, e.amount), amount) }
 }
 
 /** "≈ 17–23 kWh" for the selected route of an electric car. */
@@ -991,7 +1057,7 @@ private fun TripBasis(trip: TripUse, locale: Locale, modifier: Modifier = Modifi
 
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them (web: EvStops.tsx). */
 @Composable
-private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: RouteOptions, strings: AppStrings, locale: Locale) {
+private fun EvStops(vm: AppViewModel, plan: EvPlan, via: List<Place>, time: PlannedTime?, options: RouteOptions, strings: AppStrings, locale: Locale) {
     @Composable
     fun note(text: Int, error: Boolean = false, more: String = "") = Text(
         stringResource(text) + more,
@@ -1024,47 +1090,68 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, options: Rout
         !plan.ready || plan.load == Load.LOADING -> StatusRow(stringResource(R.string.evPlanning), loading = true)
         plan.load == Load.ERROR -> note(R.string.evUnavailable, error = true)
         stops == null -> note(R.string.evNoCharger, error = true)
-        stops.isEmpty() -> {
-            val charges = chargePlan(emptyList(), use, options.battery, plan.charged)
-            // (in the order of the route, as the stops above)
-            val there = charges.others.map { stringResource(R.string.evFromTo, charge(it.arrive), charge(it.leave)) + "." }
-            note(R.string.evCovered, more = (there + arrival(charges)).joinToString("") { " $it" })
-            TripBasis(plan.trip, locale, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        }
         else -> Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("evStops")) {
             val charges = chargePlan(stops, use, options.battery, plan.charged)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OwmIcon(R.drawable.ic_charging, null, size = 16.dp)
-                Text(stringResource(R.string.evStopsN, stops.size.toString()), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
+            val existing = plan.charged
+            val staysFit = existing.indices.all { i ->
+                val at = charges.others[i]
+                at.extraMin == 0 && (at.minutes != null || existing[i].stayMin == null)
             }
-            stops.forEachIndexed { i, s ->
-                val name = s.location.name ?: s.location.operator ?: stringResource(R.string.charging)
-                val what = listOfNotNull(
-                    "${number(s.powerKw)} kW",
-                    stringResource(R.string.evAfter, displayDistance(s.alongM, locale)),
-                    charges.stops[i].minutes?.let { stringResource(R.string.evChargeMin, between(it, whole::format)) },
-                    stringResource(R.string.evFromTo, charge(charges.stops[i].arrive), charge(charges.stops[i].leave)),
-                ).joinToString(" · ")
-                Text("${i + 1}. $name · $what", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+            val unknown = charges.others.any { it.minutes == null }
+            @Composable
+            fun details(powerKw: Double?, alongM: Double, at: Charge, timed: Boolean = false) = listOfNotNull(
+                powerKw?.let { "${number(it)} kW" },
+                stringResource(R.string.evAfter, displayDistance(alongM, locale)),
+                at.minutes?.let { stringResource(R.string.evChargeMin, between(it, whole::format)) },
+                if (timed && at.minutes == null) null else stringResource(R.string.evFromTo, charge(at.arrive), charge(Span(at.leave, at.leaveHigh))),
+            ).joinToString(" · ")
+            if (stops.isEmpty()) {
+                if (staysFit) Text(stringResource(R.string.evCovered), Modifier.testTag("evNote"), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OwmIcon(R.drawable.ic_charging, null, size = 16.dp)
+                    Text(stringResource(R.string.evStopsN, stops.size.toString()), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.titleSmall)
+                }
+                stops.forEachIndexed { i, s ->
+                    val name = s.location.name ?: s.location.operator ?: stringResource(R.string.charging)
+                    val what = details(s.powerKw, s.alongM, charges.stops[i])
+                    Text("${i + 1}. $name · $what", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+                }
             }
-            val minutes = (charges.stops + charges.others).map { it.minutes }
-            val total = Span(minutes.sumOf { it?.low ?: 0 }, minutes.sumOf { it?.high ?: 0 })
-            val driveMin = (plan.route.timeS / 60).roundToInt()
-            Text(
-                if (null in minutes) stringResource(R.string.evTimeUnknown) + " " + arrival(charges)
-                else stringResource(R.string.evTotal, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) +
-                    " " + arrival(charges),
-                Modifier.padding(top = 6.dp),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            TextButton(onClick = vm::addEvStops, enabled = stopsNow + stops.size <= MAX_STOPS, modifier = Modifier.testTag("evAddStops")) {
+            // Existing stops are already in the trip. Only suggestions get a number and an Add button.
+            existing.forEachIndexed { i, s ->
+                val at = charges.others[i]
+                Text(details(s.charger?.powerKw, s.alongM, at, s.stayMin != null), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
+                val warning = when {
+                    at.extraMin > 0 -> stringResource(R.string.evStayShort, whole.format(at.extraMin))
+                    s.stayMin != null && at.minutes == null -> stringResource(R.string.evStayUnknown)
+                    else -> null
+                }
+                if (warning != null) Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (unknown) note(R.string.evTimeUnknown, more = if (staysFit) " " + arrival(charges) else "")
+            else if (staysFit) {
+                val total = charges.stoppedMinutes(via, existing, stops, plan.route, time)
+                val duration = if (total == null) "" else {
+                    val driveMin = (plan.route.timeS / 60).roundToInt()
+                    val label = if (via.any { it.visit != null }) R.string.evTotalStays else R.string.evTotal
+                    stringResource(label, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) + " "
+                }
+                Text(
+                    duration + arrival(charges),
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (stops.isNotEmpty()) TextButton(onClick = vm::addEvStops, enabled = via.size + stops.size <= MAX_STOPS, modifier = Modifier.testTag("evAddStops")) {
                 OwmIcon(R.drawable.ic_plus, null, size = 16.dp)
                 Text(stringResource(R.string.evAddStops), Modifier.padding(start = 6.dp))
             }
-            Text(stringResource(R.string.evAssumes, percent(options.evStartPct, locale), percent(options.evReservePct, locale)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (staysFit) Text(stringResource(R.string.evAssumes, percent(options.evStartPct, locale), percent(options.evReservePct, locale)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TripBasis(plan.trip, locale, Modifier.padding(top = 4.dp))
             // the stations' publishers, linked (the BFE's terms ask for the source)
-            Text(licensed(chargingSourcesLine(stops.map { it.location.source })), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val sources = stops.map { it.location.source } + plan.charged.mapNotNull { it.charger?.source }
+            if (sources.isNotEmpty()) Text(licensed(chargingSourcesLine(sources)), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -1078,22 +1165,27 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
     val o = prefs.routeOptions
     line(stringResource(R.string.plannedTimeHint), "plannedHint")
     if (route.plannedIncomplete || ui.plannedFailed) line(stringResource(R.string.plannedIncomplete), "plannedIncomplete", MaterialTheme.colorScheme.error)
-    if (ui.planned.any { it.kind == TrafficEventKind.CLOSURE } || o.avoidPlanned) {
+    val canAvoid = ui.planned.any { it.kind == TrafficEventKind.CLOSURE && it.routable }
+    if (canAvoid || o.avoidPlanned) {
         FilterChip(
             o.avoidPlanned,
-            { vm.setOptions(o.copy(avoidPlanned = !o.avoidPlanned)) },
+            { vm.setOptions { copy(avoidPlanned = !o.avoidPlanned) } },
             { Text(stringResource(R.string.avoidPlanned)) },
             Modifier.padding(horizontal = 16.dp).testTag("avoidPlanned"),
         )
     }
-    val avoided = route.plannedAvoided
+    val avoided = route.plannedAvoided ?: 0
     when {
         route.plannedImpossible -> line(stringResource(R.string.avoidPlannedImpossible), "plannedImpossible", MaterialTheme.colorScheme.error)
-        avoided != null && avoided > 0 -> line(
+        avoided > 0 -> line(
             if (avoided == 1) stringResource(R.string.avoidPlannedOne) else stringResource(R.string.avoidPlannedN, avoided.toString()),
             "plannedAvoided",
             MaterialTheme.colorScheme.primary,
         )
+    }
+    if (ui.planned.any { it.kind == TrafficEventKind.CLOSURE && !it.routable }) {
+        val mixed = canAvoid || avoided > 0
+        line(stringResource(if (mixed) R.string.someClosuresInfoOnly else R.string.closuresInfoOnly), "closuresInfoOnly")
     }
     val shown = distinctPlanned(ui.planned, strings)
     if (shown.isNotEmpty()) {
@@ -1120,10 +1212,18 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
  * each, how long the trip takes that way ("–": no route; web: DirectionsPanel.tsx `modeTimes`).
  */
 @Composable
-private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boolean, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
+private fun ModeTabs(prefs: Prefs, ui: UiState, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
     val count = TravelMode.entries.size + 1
-    fun timeOf(key: String): String? = if (key !in times) null else times[key]?.let { formatDuration(it, strings) } ?: "–"
-    // Reserve the line as soon as the comparison starts. Keep pending times out of TalkBack.
+    val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
+    val stops = ui.stopsToReach(stringResource(R.string.roundTripPoint))
+    val partWay = stringResource(R.string.modePartWay)
+    fun timeOf(key: String): String? {
+        val time = ui.modeTimes[key] ?: return if (key in ui.modeTimes) "–" else null
+        // Ignore the points used to shape a loop. A GPS start counts even while the route is loading.
+        if (comparing && time.missed.any { it == 0 || stops.getOrNull(it) != null }) return partWay
+        return formatDuration(time.seconds, strings)
+    }
+    // Reserve both lines while estimates load so a wrapped time doesn't move the tabs. Keep pending times out of TalkBack.
     val pending = if (comparing) "" else null
     // the brand's green, as everything chosen in the app (routes, chips, switches)
     val colors = SegmentedButtonDefaults.colors(
@@ -1132,7 +1232,9 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boole
         activeBorderColor = MaterialTheme.colorScheme.outline,
         inactiveBorderColor = MaterialTheme.colorScheme.outline,
     )
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    // Leave room for the comparison even in the narrow side panel.
+    val padding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(IntrinsicSize.Min)) {
         TravelMode.entries.forEachIndexed { i, mode ->
             val chosen = !prefs.transit && prefs.mode == mode
             // the car tab says what drives: "Truck" with truck routing on (as the web app's)
@@ -1144,9 +1246,10 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boole
                 onClick = { onMode(mode) },
                 shape = SegmentedButtonDefaults.itemShape(i, count),
                 colors = colors,
+                contentPadding = padding,
                 icon = {},
                 // the chosen one is wider: its name is written out
-                modifier = Modifier.weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
+                modifier = Modifier.fillMaxHeight().weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
             ) { ModeLabel(mode.icon, name, chosen, time ?: pending) }
         }
         val name = stringResource(R.string.transit)
@@ -1156,8 +1259,9 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boole
             onClick = onTransit,
             shape = SegmentedButtonDefaults.itemShape(count - 1, count),
             colors = colors,
+            contentPadding = padding,
             icon = {},
-            modifier = Modifier.weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
+            modifier = Modifier.fillMaxHeight().weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
         ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit, time ?: pending) }
     }
 }
@@ -1171,7 +1275,7 @@ internal fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) 
             // four names don't fit a phone's width: the icons tell the others apart
             if (chosen) Text(name, Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (time != null) Text(time, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (time != null) Text(time, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, minLines = 2)
     }
 }
 
@@ -1223,7 +1327,7 @@ private fun energyNumber(tenths: Int, electric: Boolean, locale: Locale) =
     String.format(locale, if (electric && tenths % 10 == 0) "%.0f" else "%.1f", tenths / 10.0)
 
 @Composable
-private fun EnergySwitch(saving: EnergySaving, route: Route, electric: Boolean, locale: Locale, onClick: () -> Unit) {
+private fun energySavingText(saving: EnergySaving, electric: Boolean, locale: Locale): String {
     val amount = energyNumber(saving.tenthsLess, electric, locale)
     val less = stringResource(if (electric) R.string.lessKwh else R.string.lessLitres, amount)
     val time = when {
@@ -1231,13 +1335,7 @@ private fun EnergySwitch(saving: EnergySaving, route: Route, electric: Boolean, 
         saving.minutesExtra > 0 -> stringResource(R.string.driveSlower, saving.minutesExtra)
         else -> stringResource(R.string.sameDriveTime)
     }
-    OutlinedButton(onClick, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("energySwitch")) {
-        OwmIcon(R.drawable.ic_eco, null, size = 20.dp)
-        Column(Modifier.padding(start = 8.dp)) {
-            Text(stringResource(R.string.switchToRoute, displayDistance(route.lengthM, locale)))
-            Text("$less · $time", style = MaterialTheme.typography.bodyMedium)
-        }
-    }
+    return "$less · $time"
 }
 
 @Composable
@@ -1248,7 +1346,8 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(prefs.serverUrl, ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.routeDim(dim).animateContentSize()) {
         // (a trip with stops has one route)
-        val times = ui.stopTimes(prefs)
+        val departure = ui.route?.departAt ?: if (withOuting(ui, prefs)) null else vm.currentMinute()
+        val times = departure?.let { ui.stopTimes(prefs, it) }
         val driving = ui.routes.size > 1 && ui.route?.mode == TravelMode.CAR
         val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
         val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
@@ -1256,6 +1355,14 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         val use = ui.ev?.takeIf { it.route === ui.route }?.trip?.use
         val energy = remember(IdentityKey(ui.routes), ui.selectedRoute, options, prefs.carFuel, use, enabled) {
             if (enabled) routeEnergy(ui.routes, ui.selectedRoute, options, prefs.carFuel, use) else null
+        }
+        // A driver can choose before the primary comparison arrives.
+        val selected = ui.route
+        val server = ui.routeServer
+        if (enabled && ui.selectedRoute > 0 && server != null && selected != null &&
+            selected.baselineTimeS == null && ui.routes.first().baselineTimeS != null
+        ) {
+            LaunchedEffect(IdentityKey(selected.shape), server) { vm.compareAlternative(ui.routes, ui.selectedRoute, server) }
         }
         ui.routes.forEachIndexed { i, route ->
             val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
@@ -1268,11 +1375,9 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 estimate = energy?.tenths?.get(i)?.let {
                     stringResource(if (options.electric) R.string.energyKwh else R.string.energyLitres, energyNumber(it, options.electric, locale))
                 },
-                arrives = !withOuting(ui, prefs), times = times.takeIf { ui.via.isNotEmpty() },
+                saving = energy?.saving?.takeIf { it.index == i }?.let { energySavingText(it, options.electric, locale) },
+                departure = route.departAt ?: departure, times = times.takeIf { ui.via.isNotEmpty() },
             ) { vm.selectRoute(i) }
-        }
-        energy?.saving?.let { saving ->
-            EnergySwitch(saving, ui.routes[saving.index], options.electric, locale) { vm.selectRoute(saving.index) }
         }
         if (withOuting(ui, prefs)) OutingCard(vm, ui)
         ui.route?.takeIf { it.mode == TravelMode.CAR && !ui.offline }?.let { route ->
@@ -1282,8 +1387,8 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         ui.route?.let { route ->
             val o = prefs.routing
             val hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE
-            if (!ui.offline && ui.routeServer == prefs.serverUrl) {
-                RoadBreakdownChart(vm, route, locale, prefs.serverUrl, hikeDifficulty = if (hike) o.hikeDifficulty else null)
+            if (ui.routeServer == prefs.serverUrl && (!ui.offline || route.mode == TravelMode.BIKE)) {
+                RoadBreakdownChart(vm, route, locale, prefs.serverUrl, enabled, ui.offline, hikeDifficulty = if (hike) o.hikeDifficulty else null)
             }
         }
         ui.route?.let { route ->
@@ -1299,7 +1404,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 val fuel = if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL
                 EnergyLine(route, fuel, locale) { used, amount -> cost(fuel.paid, used, amount) }
             }
-            ev?.let { EvStops(vm, it, ui.via.size, o, strings, locale) }
+            ev?.let { plan ->
+                val time = times?.firstOrNull()?.let { PlannedTime(ui.tripTime ?: it.leave, ui.tripTime != null && ui.arriveBy) }
+                EvStops(vm, plan, ui.via, time, o, strings, locale)
+            }
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),
@@ -1316,17 +1424,16 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            // Valhalla takes "avoid" as a strong preference, not a ban (web: DirectionsPanel.tsx)
-            if (route.mode == TravelMode.CAR && o.avoidHighways && route.hasHighway) {
+            if (route.usesMotorwayDespitePreference(o)) {
                 Text(
-                    stringResource(R.string.usesMotorwayAnyway),
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("usesMotorwayAnyway"),
+                    stringResource(R.string.routeUsesMotorway),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeUsesMotorway"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        WeatherWarnings(ui.routeWarnings, strings.language)
+        ui.routeWarnings?.let { PointWarnings(it, strings.language) }
         ui.route?.takeIf { it.departAt != null }?.let { PlannedWorks(vm, it, ui, prefs, strings) }
         if (ui.incidents.isNotEmpty()) {
             Text(
@@ -1369,9 +1476,9 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
         }
         AlongName(vm, along)
         val note = when {
-            along?.load != Load.DONE -> null
+            along?.load != Load.DONE || along.places.isEmpty() -> null
             !along.complete -> stringResource(R.string.alongPartial)
-            along.places.isNotEmpty() && along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
+            along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
             else -> null
         }
         note?.let {
@@ -1382,6 +1489,7 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
             along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
             along.load == Load.ERROR ->
                 StatusRow(stringResource(if (along.tooManyRequests) R.string.tooManyRequests else R.string.searchError), onRetry = vm::retryAlong)
+            along.places.isEmpty() && !along.complete -> StatusRow(stringResource(R.string.alongPartial), onRetry = vm::retryAlong)
             along.places.isEmpty() -> StatusRow(stringResource(R.string.nothingAlong))
             else -> for (found in along.places) {
                 val full = ui.via.size >= MAX_STOPS
@@ -1401,12 +1509,28 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
                             else if (unknown && found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, displayDistance(found.offRouteM, locale)))
                         }
                         Text(where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        found.place.facility?.let { f ->
+                            val details = listOfNotNull(f.location.takeUnless { it == found.place.name }, facilityLine(f))
+                            Text(details.filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     IconButton(onClick = { vm.addAlongStop(found) }, enabled = !full, modifier = Modifier.testTag("alongAdd")) {
                         OwmIcon(R.drawable.ic_plus, stringResource(R.string.addAsStop) + ": " + found.place.name, size = 20.dp)
                     }
                 }
             }
+        }
+        val facilities = along?.places.orEmpty().mapNotNull { it.place.facility?.credit }.distinct()
+        if (facilities.isNotEmpty()) {
+            Text(licensed(facilities.joinToString(" · ")), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+        }
+        val chargers = along?.places.orEmpty().mapNotNull { it.charging }
+        if (chargers.isNotEmpty()) {
+            val credits = listOf(chargingSourcesLine(chargers.map { it.source })) + chargers.mapNotNull { it.publisher }.distinct()
+            Text(
+                licensed(credits.joinToString("; ")), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -1463,7 +1587,8 @@ private fun RouteCard(
     enabled: Boolean,
     traffic: TrafficSummary?,
     estimate: String?,
-    arrives: Boolean,
+    saving: String?,
+    departure: Long?,
     /** When it is at its stops, on a trip with stops. */
     times: List<StopTime>?,
     onClick: () -> Unit,
@@ -1496,10 +1621,10 @@ private fun RouteCard(
                 // planned ahead: when it leaves and arrives; leaving now: when it arrives (web: `arriveAround`)
                 val context = LocalContext.current
                 val at = route.departAt
-                if (at != null || arrives) Text(
+                if (departure != null) Text(
                     if (at != null && stayS == 0) clockSpan(context, at, route.startZone, at + (route.timeS * 1000).toLong(), route.endZone)
                     else {
-                        val arrival = arrivalClock(context, times, System.currentTimeMillis() + (route.timeS * 1000).toLong(), route.endZone)
+                        val arrival = arrivalClock(context, route, times, departure)
                         if (at != null) "${clockSpan(context, at, route.startZone)} – $arrival" else stringResource(R.string.arriveAround, arrival)
                     },
                     Modifier.testTag("routeClock"),
@@ -1518,6 +1643,12 @@ private fun RouteCard(
                 if (route.crossesBorder) add(stringResource(R.string.routeCrossesBorder))
             }
             if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (saving != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OwmIcon(R.drawable.ic_eco, null, size = 16.dp, tint = MaterialTheme.colorScheme.primary)
+                    Text(saving, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
             if (route.timeRestricted) {
                 Text(
                     stringResource(R.string.routeTimeRestricted),
@@ -1552,7 +1683,14 @@ private fun RouteCard(
                 )
             }
             // computed on the phone: nothing known of the traffic
-            if (!route.onPhone) {
+            if (route.trafficIncomplete) {
+                Text(
+                    stringResource(R.string.routeTrafficIncomplete),
+                    Modifier.testTag("routeTrafficIncomplete"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            } else if (!route.onPhone) {
                 when (traffic) {
                     is TrafficSummary.Delay -> Text(
                         stringResource(R.string.trafficDelay, traffic.minutes.toString()),
@@ -1594,15 +1732,12 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
     val total = profile.distancesM.last()
     val summary = stringResource(R.string.climbAndDescent, profile.ascentM.toString(), profile.descentM.toString())
     val range = stringResource(R.string.elevationRange, Math.round(low).toString(), Math.round(high).toString())
-    // the sample under the finger (the samples are evenly spaced: the nearest index directly)
     val profileKey = IdentityKey(profile)
     val shapeKey = IdentityKey(route.shape)
     var hover by remember(profileKey, shapeKey) { mutableStateOf<Int?>(null) }
     fun hoverAt(x: Float, width: Int) {
         if (width <= 0 || total <= 0) return
-        val d = x / width * total
-        val step = (profile.distancesM.getOrNull(1) ?: 30.0) - profile.distancesM[0]
-        hover = (d / (if (step > 0) step else 30.0)).roundToInt().coerceIn(0, profile.heightsM.lastIndex)
+        hover = profile.nearestSample(x / width * total)
     }
     val cum = remember(shapeKey) { cumulative(route.shape) }
     DisposableEffect(hover, shapeKey, profileKey) {
@@ -1627,23 +1762,24 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
             Modifier.fillMaxWidth().padding(top = 6.dp).height(64.dp).testTag("elevationPlot")
                 .semantics { contentDescription = range }
                 .pointerInput(profileKey, shapeKey) {
-                    detectTapGestures(onPress = {
-                        hoverAt(it.x, size.width)
-                        // lifted, or the sheet scrolls: gone (a drag sideways shows it again
-                        // from its start)
-                        tryAwaitRelease()
-                        hover = null
-                    })
-                }
-                // sideways only: up and down still scroll the sheet
-                .pointerInput(profileKey, shapeKey) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { hoverAt(it.x, size.width) },
-                        onDragEnd = { hover = null },
-                        onDragCancel = { hover = null },
-                    ) { change, _ ->
-                        change.consume()
-                        hoverAt(change.position.x, size.width)
+                    // Keep the press and drag together so cancelling the press can't erase the
+                    // first sideways move. A vertical scroll cancels the wait for that move.
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        hoverAt(down.position.x, size.width)
+                        try {
+                            val start = awaitHorizontalPointerSlopOrCancellation(down.id, down.type) { change, _ ->
+                                change.consume()
+                            } ?: return@awaitEachGesture
+                            hoverAt(start.position.x, size.width)
+                            horizontalDrag(start.id) { change ->
+                                change.consume()
+                                hoverAt(change.position.x, size.width)
+                            }
+                        } finally {
+                            hover = null
+                        }
                     }
                 },
         ) {
@@ -1686,7 +1822,12 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
 
 /** The settings a trip is shown with: a trip opened from a link shows (and is planned with) the link's options. */
 internal fun tripPrefs(ui: UiState, settings: Prefs): Prefs =
-    ui.linkOptions?.let { settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair) } ?: settings
+    ui.linkOptions?.let {
+        settings.copy(
+            routeOptions = it.copy(wheelchair = false, regionalOnly = false), wheelchair = it.wheelchair,
+            regionalOnly = it.regionalOnly, carFuel = ui.linkFuel ?: settings.carFuel,
+        )
+    } ?: settings
 
 /**
  * A walk or ride with an Outing: it starts when the Outing's Approach arrives, not now, and
@@ -1702,7 +1843,7 @@ internal fun hasDirectionsFooter(ui: UiState, prefs: Prefs): Boolean = ui.panel 
  * height, a side panel, the flat half of a foldable): time, distance and arrival, Start, Steps.
  */
 @Composable
-internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
+internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs, modifier: Modifier) {
     val reloading = keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)
     val current = ui.route.takeIf { ui.routeLoad == RouteLoad.READY || reloading }
     // the last one while it goes away
@@ -1710,6 +1851,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     if (current != null) shown = current
     AnimatedVisibility(
         visible = current != null,
+        modifier = modifier,
         // Give Start its full hit area immediately. Expanding the footer a frame
         // at a time kept restarting the sheet's spring as its available room changed.
         enter = EnterTransition.None,
@@ -1724,31 +1866,35 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).routeDim(dim)) {
+                FooterControls(vm, prefs.simulate, enabled, dim) {
                     // a trip planned ahead arrives after its own departure, not after now
-                    val arrival = arrivalClock(context, ui.stopTimes(prefs), (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong(), route.endZone)
-                    // one line, as the web app's: the time first, then how far and when it arrives
-                    Row(Modifier.fillMaxWidth().testTag("routeSummary").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom) {
+                    val arrival = if (withOuting(ui, prefs)) null else {
+                        val departure = route.departAt ?: vm.currentMinute()
+                        arrivalClock(context, route, ui.stopTimes(prefs, departure), departure)
+                    }
+                    // Keep the distance and arrival together below the duration when the panel is narrow.
+                    FlowRow(
+                        Modifier.fillMaxWidth().testTag("routeSummary").semantics(mergeDescendants = true) {},
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        itemVerticalAlignment = Alignment.Bottom,
+                    ) {
                         Text(
                             formatDuration(route.timeS, strings),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = if (route.trafficDelayS != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
                         )
                         Text(
-                            if (withOuting(ui, prefs)) displayDistance(route.lengthM, locale)
+                            if (arrival == null) displayDistance(route.lengthM, locale)
                             else "${displayDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
-                            Modifier.padding(start = 10.dp, bottom = 2.dp).weight(1f),
+                            Modifier.padding(bottom = 2.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     // a trip planned from elsewhere: Start guides from where the phone is, not from
                     // there (a simulated drive does start there)
-                    val from = ui.from?.takeIf { !it.isMyLocation && !prefs.simulate }
+                    val from = ui.from?.takeIf { !it.isMyLocation && !prefs.simulate && ui.activeTrack == null }
                     if (from != null) {
                         Text(
                             stringResource(R.string.startsFromHere, from.name),
@@ -1760,23 +1906,56 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                         )
                     }
                     // right below the time it is about (not for a trip that was changed since)
-                    if (enabled) MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
-                    FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
-                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {
-                            OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
+                    if (enabled) {
+                        for (i in route.wheelchairEnds) {
+                            val place = if (i == 0) ui.from else ui.to
                             Text(
-                                stringResource(if (prefs.simulate) R.string.startSimulated else R.string.start),
-                                Modifier.padding(start = 8.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                stringResource(R.string.wheelchairNearbyPath, place?.name ?: stringResource(R.string.myLocation)),
+                                Modifier.padding(top = 4.dp),
+                                style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        OutlinedButton(onClick = vm::showSteps, Modifier.heightIn(min = 48.dp).testTag("stepsButton"), enabled = enabled) {
-                            Text(stringResource(R.string.steps), maxLines = 1)
-                        }
+                        MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
                     }
+                    FooterWarning(vm, ui, tripPrefs(ui, prefs), route, enabled)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FooterControls(vm: AppViewModel, simulate: Boolean, enabled: Boolean, dim: State<Float>, details: @Composable () -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).routeDim(dim)) {
+        // Measure the buttons first. If the details need to scroll, show the warning
+        // next to Start first, even when it arrives after the route.
+        // When the details fit, a swipe here still drags the phone's sheet.
+        val scroll = rememberScrollState()
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll, enabled = scroll.maxValue > 0, reverseScrolling = true)) { details() }
+        val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = { vm.startNavigation() },
+                Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"),
+                enabled = enabled, contentPadding = padding,
+            ) {
+                OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
+                Text(
+                    stringResource(if (simulate) R.string.startSimulated else R.string.start),
+                    Modifier.padding(start = 8.dp), textAlign = TextAlign.Center,
+                )
+            }
+            OutlinedButton(
+                onClick = vm::showSteps,
+                Modifier.heightIn(min = 48.dp).testTag("stepsButton"),
+                enabled = enabled, contentPadding = padding,
+            ) {
+                Text(stringResource(R.string.steps))
             }
         }
     }
@@ -1794,16 +1973,20 @@ private fun avoidedClosureText(event: TrafficEvent): String {
     return "$label · ${stringResource(causeLabel(cause))}"
 }
 
-/** One line of the footer: shown short, said in full. */
+// Valhalla takes "avoid" as a preference (web: DirectionsPanel.tsx).
+private fun Route.usesMotorwayDespitePreference(options: RouteOptions) =
+    mode == TravelMode.CAR && options.avoidHighways && hasHighway
+
+/** The footer warning: shown short, said in full. */
 private data class FooterNote(val icon: Int, val text: String, val said: String, val serious: Boolean)
 
 /**
  * What may decide whether the chosen route can be taken at all, beside Start (the details are in
- * the panel above, at a phone sheet's lower stops out of sight): the most pressing one, one line
+ * the panel above, at a phone sheet's lower stops out of sight): the most pressing one
  * (the order: `pickFooterWarning`).
  */
 @Composable
-private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Route) {
+private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Route, enabled: Boolean) {
     val zone = if (route.mode == TravelMode.CAR && !ui.offline) vm.routeZones.collectAsStateWithLifecycle().value.firstOrNull() else null
     val planned = route.departAt != null
     val events = if (planned) distinctPlanned(ui.planned, vm.strings) else ui.incidents
@@ -1811,10 +1994,15 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
     val ev = ui.ev?.takeIf { it.route === route && it.needed }
     val reports = events.size
     val wheelchairWalk = route.mode == TravelMode.WALK && prefs.routing.wheelchair
+    val grade = if (route.mode == TravelMode.BIKE && ui.routeServer == prefs.serverUrl) {
+        rememberRoadBreakdown(vm, route, prefs.serverUrl, enabled, ui.offline)?.mountainGrade
+    } else null
     val kind = pickFooterWarning(
         timeRestricted = route.timeRestricted,
         passesClosure = route.passesClosure,
+        trafficIncomplete = route.trafficIncomplete,
         stepsOnStepFree = wheelchairWalk && hasSteps(route),
+        mountainPath = grade != null,
         plannedImpossible = route.plannedImpossible,
         closure = events.any { it.kind == TrafficEventKind.CLOSURE },
         evLoad = ev?.load,
@@ -1823,6 +2011,9 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         zone = zone != null,
         crossesBorder = route.crossesBorder,
         wheelchairWalk = wheelchairWalk,
+        motorway = route.usesMotorwayDespitePreference(prefs.routing),
+        // A failed request can leave the phone routing without an offline badge.
+        localDrive = !ui.offline && route.onPhone && route.mode.motorised,
     )
     @Composable
     fun same(text: Int, icon: Int = R.drawable.ic_warning, serious: Boolean = false) =
@@ -1837,6 +2028,12 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         FooterKind.STEPS -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.wheelchairStepsShort), stringResource(R.string.wheelchairSteps), serious = true,
         )
+        FooterKind.MOUNTAIN_PATH -> grade?.let {
+            FooterNote(
+                R.drawable.ic_mountain, stringResource(R.string.bikeMountainPathShort, "T$it"),
+                stringResource(R.string.bikeMountainPath, sacLabel(it)), serious = true,
+            )
+        }
         FooterKind.PLANNED_IMPOSSIBLE -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.avoidPlannedImpossibleShort), stringResource(R.string.avoidPlannedImpossible), serious = true,
         )
@@ -1845,7 +2042,11 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         FooterKind.WHEELCHAIR_UNCHECKED -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.wheelchairUncheckedShort), stringResource(R.string.wheelchairUnchecked), serious = false,
         )
+        FooterKind.TRAFFIC_INCOMPLETE -> FooterNote(
+            R.drawable.ic_warning, stringResource(R.string.routeTrafficIncompleteShort), stringResource(R.string.routeTrafficIncomplete), serious = true,
+        )
         FooterKind.BORDER -> same(R.string.routeCrossesBorder)
+        FooterKind.MOTORWAY -> same(R.string.routeUsesMotorway)
         FooterKind.EV_NO_CHARGER -> FooterNote(
             R.drawable.ic_charging, stringResource(R.string.evNoChargerShort), stringResource(R.string.evNoCharger), serious = true,
         )
@@ -1855,6 +2056,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         }.let {
             FooterNote(R.drawable.ic_charging, it, it, serious = false)
         }
+        FooterKind.ON_PHONE -> same(R.string.routeOnPhone)
         FooterKind.REPORTS -> when {
             planned && reports == 1 -> stringResource(R.string.plannedOneOnRoute)
             planned -> stringResource(R.string.plannedOnRoute, reports.toString())
@@ -1893,7 +2095,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OwmIcon(n.icon, null, size = 16.dp, tint = color)
-            Text(n.text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(n.text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = color)
         }
     }
 }
@@ -1918,6 +2120,14 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
         }
     }
     val link = vm.tripLink()
+    if (link != null && ui.activeTrack != null) {
+        Text(
+            stringResource(if (ui.from?.isMyLocation == true) R.string.shareTrackLocationHint else R.string.shareTrackHint),
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     FlowRow(Modifier.padding(horizontal = 8.dp)) {
         if (link != null) {
             TextButton(

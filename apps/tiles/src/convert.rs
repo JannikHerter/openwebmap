@@ -1003,29 +1003,53 @@ mod tests {
         let (whole, want) = both_ways(&d, "tile");
         let (size, output) = (whole.len(), d.0.join("direct"));
         let server = Server::new("\"one\"", whole);
-        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &[AREA]).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         let (requests, bytes) = server.asked();
         assert!(requests < 40 && bytes < size / 2, "{requests} requests, {bytes} of {size} bytes");
 
         // answers that break off: goes on from the byte reached
         server.cut.store(2000, Ordering::Relaxed);
-        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &[AREA]).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         assert!(server.asked().0 > requests);
 
         // that never come, also on a connection that brought one before: asks again
         server.cut.store(u64::MAX, Ordering::Relaxed);
         server.silent.store(8, Ordering::Relaxed);
-        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &[AREA]).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         assert!(server.asked().0 > requests);
         server.silent.store(u64::MAX, Ordering::Relaxed);
 
         // that bring nothing at all: gives up
         server.cut.store(0, Ordering::Relaxed);
-        assert!(Reader::open_remote(&server.url, AREA).is_err());
+        assert!(Reader::open_remote(&server.url, &[AREA]).is_err());
         assert_eq!(server.asked().0, 7);
+    }
+
+    #[test]
+    fn several_areas_are_one_archive_without_what_lies_between() {
+        let d = Dir::new("areas");
+        let (whole, _) = both_ways(&d, "tile");
+        let server = Server::new("\"one\"", whole);
+        // (an island far out, and one inside the first area)
+        let areas = [AREA, [-170., -50., -160., -45.], [0., 50., 5., 55.]];
+        let output = d.0.join("direct");
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &areas).unwrap(), mark).unwrap();
+        let ids = |areas: &[pmtiles::Area]| -> std::collections::BTreeSet<u64> {
+            areas.iter().flat_map(|a| pmtiles::areas_ids(&[*a], 0, 6)).flatten().collect()
+        };
+        let made = Reader::open(&output).unwrap();
+        let has: std::collections::BTreeSet<u64> = made
+            .entries()
+            .map(|e| e.unwrap())
+            .flat_map(|e| e.tile_id..e.tile_id + u64::from(e.run_length))
+            .collect();
+        assert!(has == ids(&areas));
+        assert!(has.len() > ids(&[AREA]).len() && has.len() < 1000, "{}", has.len());
+        let side = |at: usize| i32::from_le_bytes(made.header().0[at..at + 4].try_into().unwrap());
+        assert_eq!([102, 106, 110, 114].map(side), [-1_700_000_000, -500_000_000, 200_000_000, 600_000_000]);
     }
 
     #[test]
@@ -1037,7 +1061,7 @@ mod tests {
         let server = Server::new("\"one\"", whole);
         let last = world("")[1].last().unwrap().0;
         let once = |stop: u64| {
-            let reader = Reader::open_remote(&server.url, AREA).unwrap();
+            let reader = Reader::open_remote(&server.url, &[AREA]).unwrap();
             // (one thread before a cut: then all tiles before it are in the journal)
             let threads = if stop == last { 1 } else { 3 };
             run(&Job { threads, ..job(&output, "a") }, &reader, |z, x, y, b| {
@@ -1061,7 +1085,7 @@ mod tests {
 
         // changed while it is read
         assert!(once(last).is_err());
-        let reader = Reader::open_remote(&server.url, AREA).unwrap();
+        let reader = Reader::open_remote(&server.url, &[AREA]).unwrap();
         *server.file.lock().unwrap() = ("\"two\"".into(), whole2);
         let e = run(&job(&output, "a"), &reader, mark).unwrap_err().to_string();
         assert!(e.contains("has changed meanwhile"), "{e}");
