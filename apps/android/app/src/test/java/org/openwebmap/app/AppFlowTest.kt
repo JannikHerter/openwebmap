@@ -2847,6 +2847,54 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @Config(qualifiers = "w660dp-h320dp-land-xhdpi")
+    fun publicNoteOnAShortScreen() {
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(Place("node/1", "Museum", LngLat(6.96, 50.94))) }
+        tap("reportProblem")
+        waitForTag("reportText")
+        fun assertFullyVisible(message: Int) {
+            val node = compose.onNodeWithText(app.getString(message)).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+        }
+        assertFullyVisible(R.string.reportHint)
+
+        val draft = "The entrance is on the other side."
+        enterText("reportText", draft)
+        // Simulate the height left above a landscape keyboard, as in fuelReportKeepsThePriceInView.
+        val field = compose.onNodeWithTag("reportText")
+        val node = field.assertIsFocused().fetchSemanticsNode()
+        val fullHeight = node.size.height
+        val root = node.root as ViewRootForTest
+        val short = with(compose.density) { 200.dp.roundToPx() }
+        compose.runOnIdle {
+            val window = (root.view.parent as DialogWindowProvider).window
+            window.setLayout(window.attributes.width, short)
+        }
+        compose.waitUntil("dialog shortened", 5_000) {
+            compose.onNodeWithTag("reportDialog").fetchSemanticsNode().size.height <= short
+        }
+        compose.waitUntil("whole note field above the keyboard", 5_000) {
+            abs(field.fetchSemanticsNode().boundsInRoot.height - fullHeight) < 1f
+        }
+        field.assertIsFocused()
+
+        for ((status, message) in listOf(503 to R.string.reportFailed, 429 to R.string.reportTooMany)) {
+            fakeHttp().noteStatus = status
+            tap("reportSend")
+            waitForText(app.getString(message))
+            // A failed send must show the error without a scroll, even when the field had focus.
+            assertFullyVisible(message)
+            field.performScrollTo().assertIsDisplayed().assertTextContains(draft)
+        }
+        fakeHttp().noteStatus = 201
+        tap("reportSend")
+        waitForTag("reportSent")
+        compose.onNodeWithTag("reportSent").assertIsDisplayed()
+    }
+
+    @Test
     fun fuelReportKeepsThePriceInView() {
         launch()
         val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")
