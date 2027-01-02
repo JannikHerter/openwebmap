@@ -107,7 +107,7 @@ fn same(answer: &[String], truth: &[String]) -> bool {
 }
 
 /// The same for a town or village: "Waidhofen a.d. Thaya" is Waidhofen an der Thaya, whoever shortens it.
-fn same_place(answer: &[String], truth: &[String]) -> bool {
+pub fn same_place(answer: &[String], truth: &[String]) -> bool {
     let shortened = |a: &str, b: &str| a.contains('.') && abbreviates(a, b);
     same(answer, truth) || answer.iter().any(|a| truth.iter().any(|t| shortened(a, t) || shortened(t, a)))
 }
@@ -148,6 +148,22 @@ impl Register {
         }
         r.grid.close();
         Ok(r)
+    }
+
+    /// Of each postcode with 20 addresses or more: the names of the municipality and of the village most of them are in.
+    pub fn postcode_towns(&self) -> BTreeMap<&str, Vec<String>> {
+        type Count<'a> = BTreeMap<&'a [String], u32>;
+        let mut all: BTreeMap<&str, (u32, [Count; 2])> = BTreeMap::new();
+        for t in self.list.iter().filter(|t| !t.postcode.is_empty()) {
+            let (n, counts) = all.entry(&t.postcode).or_default();
+            *n += 1;
+            for (count, names) in counts.iter_mut().zip([&t.municipality, &t.place]) {
+                *count.entry(names).or_default() += u32::from(!names.is_empty());
+            }
+        }
+        let most = |count: Count| count.into_iter().max_by_key(|c| c.1).map_or(Vec::new(), |c| c.0.to_vec());
+        let all = all.into_iter().filter(|(_, (n, _))| *n >= 20);
+        all.map(|(code, (_, counts))| (code, counts.into_iter().flat_map(most).collect())).collect()
     }
 
     /// The register's addresses within `metres`, nearest first.
