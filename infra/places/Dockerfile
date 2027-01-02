@@ -11,7 +11,9 @@ COPY apps/places/package.json apps/places/
 RUN pnpm install --frozen-lockfile --prod --filter @openwebmap/places...
 
 COPY packages/shared packages/shared
-COPY apps/places apps/places
+COPY apps/places/src apps/places/src
+# PLACES_FUEL_EXAMPLE uses these two hand-written samples.
+COPY apps/places/test/fixtures/mtsk-prices.xml apps/places/test/fixtures/mtsk-stations.xml apps/places/test/fixtures/
 
 ENV NODE_ENV=production
 # Heap cap and the size of the space for new objects. Without them V8 sizes both from the host's

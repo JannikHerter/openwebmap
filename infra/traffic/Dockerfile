@@ -13,7 +13,7 @@ RUN pnpm install --frozen-lockfile --prod --filter @openwebmap/traffic...
 
 COPY packages/shared packages/shared
 COPY packages/valhalla-traffic packages/valhalla-traffic
-COPY apps/traffic apps/traffic
+COPY apps/traffic/src apps/traffic/src
 
 ENV NODE_ENV=production
 # Heap cap. Measured (DE+NL+BE+LU feeds): ~145 MB live, up to ~400 MB committed during the NDW
