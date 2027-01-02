@@ -293,7 +293,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   view.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
-  and keeps the screen awake with the Wake Lock API. A matched track (GPX, junction trip
+  and keeps the screen awake with the Wake Lock API. Where a side road is drawn with a bend of
+  a few metres before it meets the main road, Valhalla may say "turn left to stay on L 275"
+  right before the turn right: both apps leave such a bend out for motor vehicles
+  (`directions/kinks.ts`, Android's `core/api/Kinks.kt`). A matched track (GPX, junction trip
   or Stage) keeps its path on both web and Android. Its two pins alone would lose the path.
   Off the track, guidance asks the user to rejoin it on the map and resumes turns on return.
   Traffic reports still apply, but automatic route changes for traffic skip matched tracks.
